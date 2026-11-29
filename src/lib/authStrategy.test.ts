@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authDomainFor, DEFAULT_AUTH_DOMAIN } from "./authStrategy.ts";
+import { prefersRedirect, authDomainFor, DEFAULT_AUTH_DOMAIN } from "./authStrategy.ts";
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -42,4 +42,16 @@ test("another environment's project uses its own default domain and host list (#
   assert.equal(authDomainFor(win("notedude2-staging.web.app", IPHONE_UA, true), staging), "notedude2-staging.web.app");
   assert.equal(authDomainFor(win("app.notedude.app", IPHONE_UA, true), staging), "notedude2-staging.firebaseapp.com");
   assert.equal(authDomainFor(win("notedude2-staging.web.app", DESKTOP_UA, false), staging), "notedude2-staging.firebaseapp.com");
+});
+
+test("redirect requires both an iOS device and standalone mode", () => {
+  assert.equal(prefersRedirect(win("localhost", IPHONE_UA, false)), false);
+  assert.equal(prefersRedirect(win("localhost", DESKTOP_UA, true)), false);
+  assert.equal(prefersRedirect(undefined), false);
+  const ipad = {
+    navigator: { userAgent: DESKTOP_UA, maxTouchPoints: 5 },
+    matchMedia: (query: string) => ({ matches: query === "(display-mode: standalone)" }),
+  };
+  assert.equal(prefersRedirect(ipad as unknown as Window), true);
+  assert.equal(prefersRedirect({ navigator: { userAgent: IPHONE_UA, standalone: true } } as unknown as Window), true);
 });

@@ -11,6 +11,7 @@ export type ShortcutSection = [title: string, rows: ShortcutRow[], helpHref?: st
 
 export interface HelpOverlayProps {
   sections: ShortcutSection[];
+  guide?: { label: string; href: string };
   onDismiss?: () => void;
   /** Shown at the bottom in small print. */
   hint?: string;
@@ -45,6 +46,7 @@ export function scrollHelpPanel(panel: HTMLElement, e: KeyboardEvent): boolean {
 
 export function HelpOverlay({
   sections,
+  guide,
   onDismiss,
   hint = "press any key or click to close",
 }: HelpOverlayProps) {
@@ -86,6 +88,14 @@ export function HelpOverlay({
         <div style={{ marginBottom: t.space.xl, fontSize: t.fontSizes.lg }}>
           keyboard shortcuts
         </div>
+        {guide && (
+          <p>
+            <a href={guide.href} target="_blank" rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()} style={{ color: "inherit" }}>
+              {guide.label}
+            </a>
+          </p>
+        )}
         {sections.map(([section, rows, helpHref]) => (
           <div key={section} style={{ marginBottom: 20 }}>
             <div

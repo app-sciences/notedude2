@@ -121,7 +121,7 @@ export {
   getNoteTitle,
   getNoteMetaSnippet,
   formatTimestamp,
-  renderWithLinks,
   contentWithoutTags,
   type NoteSummary,
-} from "./noteText";
+} from "./noteSummary";
+export { renderWithLinks } from "./noteText";

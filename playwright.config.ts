@@ -23,7 +23,7 @@ export default defineConfig({
   globalSetup: useEmulator ? "./e2e/emulator-setup.ts" : undefined,
   use: {
     baseURL: useEmulator ? "http://localhost:3001" : "http://localhost:3000",
-    headless: true,
+    headless: process.env.HEADED !== "1",
     // next-pwa is disabled in development but active in a production build, so the export
     // ships a service worker. Nothing here tests offline behaviour, and a worker caching
     // between tests would only add nondeterminism.

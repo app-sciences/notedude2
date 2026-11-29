@@ -1393,6 +1393,32 @@ test.describe("Help Overlay", () => {
     await expect(page.getByTestId("help-overlay")).toBeVisible();
   });
 
+  test("opens the MCP integration guide from help", async ({ page }) => {
+    await page.keyboard.press("?");
+    const overlay = page.getByTestId("help-overlay");
+    await page.keyboard.press("Tab");
+    await expect(overlay.getByRole("link", { name: "MCP integration" })).toBeFocused();
+    const popup = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    const guide = await popup;
+    await expect(guide.getByRole("heading", { name: "Connect notedude to an AI assistant" })).toBeVisible();
+    await expect(guide.locator("main")).toContainText("https://notedude2-mcp.web.app/mcp");
+    await expect(overlay).toBeVisible();
+  });
+
+  test("r followed by r opens the issue email", async ({ page }) => {
+    await page.evaluate(() => {
+      window.open = (url) => {
+        document.body.dataset.opened = String(url);
+        return null;
+      };
+    });
+    await page.keyboard.press("r");
+    await expect(page.locator("body")).not.toHaveAttribute("data-opened", /.+/);
+    await page.keyboard.press("r");
+    await expect(page.locator("body")).toHaveAttribute("data-opened", "mailto:issues20260531@notedude.app");
+  });
+
   test("help overlay lists key shortcuts", async ({ page }) => {
     await page.keyboard.press("?");
     const overlay = page.getByTestId("help-overlay");
