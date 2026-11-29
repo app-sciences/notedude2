@@ -70,7 +70,7 @@ test.describe("checklist shortcuts", () => {
 
   test("a selection across lines sets them all", async ({ page }) => {
     await composeNote(page, "a\nb\nc");
-    await editor(page).press("Control+a");
+    await editor(page).press("ControlOrMeta+a");
     await page.keyboard.press("Meta+Shift+KeyD");
     await expect(editor(page)).toHaveValue("- [x] a\n- [x] b\n- [x] c");
   });
