@@ -54,6 +54,8 @@ NEXT_PUBLIC_SKIP_AUTH=true npm run dev
 
 ## Testing
 
+Run the unit suite with `npm run test:unit`. Browser tests run headless by default. Use `HEADED=1 npm test` to watch them.
+
 ### Standard suite (no Firebase required)
 
 ```bash

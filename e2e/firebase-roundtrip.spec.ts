@@ -299,20 +299,24 @@ test.describe("security rules: keepSync mappings are server-only (#142)", () => 
 });
 
 test("note is visible in a new browser session (cross-session sync)", async ({ page, browser, baseURL }) => {
-  // Session 1: create a note
   await loadAndSignIn(page, baseURL!);
+  await expect(page.getByTestId("content-pane")).toContainText("Greetings");
   await page.keyboard.press("c");
   const editor = page.getByTestId("content-pane").getByRole("textbox");
   await editor.fill("Cross-session note\nShould appear in session 2.");
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(500);
+  await expect(page.getByTestId("save-status")).toHaveAttribute("data-save-state", "saved");
 
-  // Session 2: new browser context (fresh state, no shared IndexedDB)
-  const ctx2 = await browser.newContext();
-  const page2 = await ctx2.newPage();
-  await loadAndSignIn(page2, baseURL!);
-  await expect(page2.getByTestId("content-pane")).toContainText("Cross-session note");
-  await ctx2.close();
+  const reader = await browser.newContext();
+  try {
+    const page2 = await reader.newPage();
+    await loadAndSignIn(page2, baseURL!);
+    // The initial selection can be the welcome note even after this note has synced.
+    await page2.getByTestId("note-item").filter({ hasText: "Cross-session note" }).click();
+    await expect(page2.getByTestId("content-pane")).toContainText("Should appear in session 2.");
+  } finally {
+    await reader.close();
+  }
 });
 
 test("pinning does not clobber a concurrent content edit (lost-update regression, #74)", async ({
