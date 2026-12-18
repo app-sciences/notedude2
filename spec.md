@@ -145,7 +145,8 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
   switch modes: a newline in the editor, apply-filter in search, nothing at all in idle.
   `e` matches the single-key idiom of `j` `k` `p` `c` `t` and is not pressed by reflex (#155).
   `i` is an alias for `e`, as insert mode in Vim; it is likewise a single letter that is not
-  pressed by reflex (#217).
+  pressed by reflex (#217). Both are kept on purpose: `e` is also Slack's edit key. See
+  **Keyboard Shortcuts: Where the shortcuts come from**.
 
 - **Mode line (#188).** Editing State was only distinguishable from Idle by the caret, which
   is easy to miss on coming back to the app. Copying Vim, a one-line mode line sits at the
@@ -225,6 +226,26 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 ```
 
 ## Keyboard Shortcuts
+
+### Where the shortcuts come from
+
+The aim is the **intersection of the keyboard idioms people already know from Vim, Gmail and
+Slack**, so that most of the app can be guessed rather than learned. A key is borrowed when
+two or more of them agree on it, or when one of them owns it and the others leave it free.
+Rich-text formatting is the exception: it follows Google Docs (see **Markdown: Syntax**).
+
+- **Vim:** `i` to enter editing, `d` `d` to delete, the `-- INSERT --` mode line, a blank
+  line in Idle as Vim's normal mode.
+- **Gmail:** `j` / `k` to move through the list, `c` to compose, `/` to search.
+- **Slack:** `e` to edit.
+
+**Decision: `e` and `i` both stay.** They are aliases for entering Editing State from Idle,
+and neither is to be removed in favour of the other. `i` is Vim's insert key (#217). `e` is
+Slack's edit key, and is also the original binding (#155). People arrive from different
+editors and each expects its own key to work; the two cost nothing to keep because both are
+single letters that are never pressed by reflex, unlike `Enter` (see **Editing State**). A
+future proposal to drop either one needs to answer why that group of users should lose
+their key.
 
 | Shortcut         | From State | Action                                      |
 |------------------|------------|---------------------------------------------|
