@@ -262,10 +262,10 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `Alt+Cmd/Ctrl+2` | ES         | Heading — toggle `## `                      |
 | `Alt+Cmd/Ctrl+3` | ES         | Subheading — toggle `### `                  |
 | `Alt+Cmd/Ctrl+0` | ES         | Body — strip any heading or list marker     |
-| `Shift+Cmd/Ctrl+7` | ES       | Bulleted list — toggle `* `                 |
-| `Shift+Cmd/Ctrl+8` | ES       | Dashed list — toggle `- `                   |
-| `Shift+Cmd/Ctrl+9` | ES       | Numbered list — toggle `1. `                |
-| `Shift+Cmd/Ctrl+L` | ES       | Checklist — add `- [ ] ` (todo) to the lines the selection touches, or remove the checklist if they all have one. Also `Shift+Cmd/Ctrl+T` where the browser delivers it. See **Checklists** |
+| `Shift+Cmd/Ctrl+8` | ES       | Bulleted list — toggle `* `                 |
+| `Shift+Cmd/Ctrl+-` | ES       | Dashed list — toggle `- ` (the minus key, bound as `Minus`) |
+| `Shift+Cmd/Ctrl+7` | ES       | Numbered list — toggle `1. `                |
+| `Shift+Cmd/Ctrl+9` | ES       | Checklist — add `- [ ] ` (todo) to the lines the selection touches, or remove the checklist if they all have one. See **Checklists** |
 | `Shift+Cmd/Ctrl+I` | ES       | In progress — mark `- [/] `; again unticks to `- [ ] ` |
 | `Shift+Cmd/Ctrl+D` | ES       | Done — mark `- [x] `; again unticks to `- [ ] ` |
 | `Shift+Cmd/Ctrl+A` | ES       | Attach a file — opens the file picker, inserts a reference at the caret. See **Attachments** |
@@ -673,18 +673,29 @@ different editor entirely and belongs to the premium tier.
 | Title | `# ` | `Alt+Cmd/Ctrl+1` |
 | Heading | `## ` | `Alt+Cmd/Ctrl+2` |
 | Subheading | `### ` | `Alt+Cmd/Ctrl+3` |
-| Bulleted list (•) | `* ` | `Shift+Cmd/Ctrl+7` |
-| Dashed list (–) | `- ` | `Shift+Cmd/Ctrl+8` |
-| Numbered list | `1. ` | `Shift+Cmd/Ctrl+9` |
+| Bulleted list (•) | `* ` | `Shift+Cmd/Ctrl+8` |
+| Dashed list (–) | `- ` | `Shift+Cmd/Ctrl+-` |
+| Numbered list | `1. ` | `Shift+Cmd/Ctrl+7` |
+| Checklist | `- [ ] ` | `Shift+Cmd/Ctrl+9` |
 
 **Headings follow Google Docs**: `Alt+Cmd/Ctrl+1/2/3` for levels one to three (`#`, `##`, `###`) and `0` for normal text. They are deliberately not `Shift` chords: Chrome reserves `Cmd/Ctrl+Shift+T` (reopen closed tab), so the page never receives it and `preventDefault` cannot win it back, and macOS takes `Cmd+Shift+3` for a screenshot before any app sees it. The earlier `Shift+Cmd/Ctrl+T/H/J/B` combos are gone — `H`, `J` and `B` also collide with Chrome on Mac (home, downloads, bookmarks bar). Bound on the physical key (`Digit1`…), since `Option+1` types `¡` on a Mac. On keyboard layouts where `Ctrl+Alt` is `AltGr` the Windows/Linux chord may type a character instead, as it does in Docs.
 
-The list shortcuts follow **Apple Notes**. Where Gmail disagrees — it puts numbered lists on
-`Cmd+Shift+7` and bulleted on `Cmd+Shift+8`, inverting Apple's — Apple wins, since the rest of
-the app's layout and behaviour already follows it. Google Keep has no formatting shortcuts to
-borrow from.
+**The list shortcuts follow Google Docs too (#316)**, so one source covers all the formatting
+keys: `Shift+Cmd/Ctrl+7` numbered, `8` bulleted, `9` checklist. (Gmail's rich-text shortcuts
+agree.) They work the same on Windows and Linux, where Apple Notes does not exist, and far more
+people already know them. Apple Notes' layout is still the model for the app's panes; its
+keyboard is not. Google Keep has no formatting shortcuts to borrow from.
 
-Apple Notes' bulleted (•) and dashed (–) lists both exist in CommonMark as `*` and `-`, which
+A dashed list has no Docs equivalent. It takes `Shift+Cmd/Ctrl+-`: the minus key is the dash
+key, so it can be guessed, and it keeps the modifiers and the number row of the family.
+It is bound on the physical key (`Minus`), like the digits, because `Shift+-` arrives as `"_"`.
+`Shift+Cmd+6` would follow the digit pattern but has no mnemonic and is the Touch Bar
+screenshot on older Macs. Browser zoom uses `Cmd/Ctrl+-` (and `Cmd/Ctrl+Shift+-` in some
+browsers): the page calls `preventDefault`, and if a browser keeps the chord for zoom the
+fallback is `Alt+Shift+Cmd/Ctrl+8`. This needs checking by hand in Chrome, Safari and Firefox,
+since automated browsers deliver every key to the page.
+
+Bulleted (•) and dashed (–) lists both exist in CommonMark as `*` and `-`, which
 preserve their marker, so both styles survive a round trip through any other Markdown tool.
 
 ### Behaviour
@@ -736,7 +747,7 @@ shortcuts outside a single keyboard layout.
 
 ### Checklists
 
-Apple Notes-style checklists with a third state (#263). The source is the existing task syntax plus `[/]`:
+Checklists with a third state (#263). The source is the existing task syntax plus `[/]`:
 
 | State | Source | Drawn |
 |---|---|---|
@@ -748,12 +759,12 @@ Apple Notes-style checklists with a third state (#263). The source is the existi
 
 In Editing State, each shortcut acts on every non-blank line the selection touches:
 
-- **`Shift+Cmd/Ctrl+L`** (Apple Notes' checklist key) adds a `- [ ] ` box. Lines that already have a box keep their state; if every line already has one, the checklist is removed instead, leaving plain text. A mixed selection is levelled up rather than toggled off.
+- **`Shift+Cmd/Ctrl+9`** (Google Docs' checklist key; it was `L`, Apple Notes', until #316) adds a `- [ ] ` box. Lines that already have a box keep their state; if every line already has one, the checklist is removed instead, leaving plain text. A mixed selection is levelled up rather than toggled off.
 - **`Shift+Cmd/Ctrl+I`** and **`Shift+Cmd/Ctrl+D`** set in progress and done, converting a plain line on the way. Pressing the key for the state a line is already in puts it back to todo — what ticking a box twice does. Done and in progress move directly between each other.
 - A line that already has a list marker keeps it (`*`, `1.`); any other line becomes a `-` item, and a heading line drops its hashes.
 - **`Enter`** on a checklist item opens a fresh `- [ ] ` item whatever the state of the one above; on an empty one it ends the list, as for any list.
 
-`Shift+Cmd/Ctrl+T` triggers the same action as `L` **only where the browser delivers it**: Chrome reserves it to reopen a closed tab, so in a browser tab the page never sees it (the same reason the Title shortcut moved, see **Headings follow Google Docs**), but an installed app window does. `L` works everywhere. `D` and `I` are not reserved; the page takes them with `preventDefault` (`Ctrl+Shift+D` is Chrome's bookmark-all-tabs and `Ctrl+Shift+I` its DevTools, so they are claimed only while editing).
+The page takes `9`, `D` and `I` with `preventDefault` (`Ctrl+Shift+D` is Chrome's bookmark-all-tabs and `Ctrl+Shift+I` its DevTools, so they are claimed only while editing).
 
 The shortcuts are listed in the `todude (to do list)` section of the help overlay.
 

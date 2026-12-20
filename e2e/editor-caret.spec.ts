@@ -176,7 +176,7 @@ test.describe("Typing in the middle of a long note (#169)", () => {
     const pos = lineStart + 4;                       // inside "line 5"
     await ed.evaluate((el: HTMLTextAreaElement, p) => el.setSelectionRange(p, p), pos);
     await page.keyboard.type("ABC", { delay: 0 });
-    await page.keyboard.press("ControlOrMeta+Shift+Digit7"); // bulleted list: "* " prefix
+    await page.keyboard.press("ControlOrMeta+Shift+Digit8"); // bulleted list: "* " prefix
     await page.keyboard.type("DEF", { delay: 0 });
     await page.keyboard.press("Tab");                // indents the list item
     await page.keyboard.type("GHI", { delay: 0 });

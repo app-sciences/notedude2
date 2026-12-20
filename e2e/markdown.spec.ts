@@ -117,11 +117,11 @@ test.describe("heading shortcuts", () => {
 });
 
 test.describe("list shortcuts", () => {
-  test("⇧⌘7 / ⇧⌘8 / ⇧⌘9 write the three markers", async ({ page }) => {
+  test("⇧⌘8 / ⇧⌘- / ⇧⌘7 write the bulleted, dashed and numbered markers (Google Docs, #316)", async ({ page }) => {
     for (const [combo, prefix] of [
-      ["Meta+Shift+Digit7", "* "],
-      ["Meta+Shift+Digit8", "- "],
-      ["Meta+Shift+Digit9", "1. "],
+      ["Meta+Shift+Digit8", "* "],
+      ["Meta+Shift+Minus", "- "],
+      ["Meta+Shift+Digit7", "1. "],
     ] as const) {
       await composeNote(page, "milk");
       await page.keyboard.press(combo);
@@ -130,17 +130,59 @@ test.describe("list shortcuts", () => {
     }
   });
 
+  test("Ctrl works as well as Cmd, for all four list shortcuts (#316)", async ({ page }) => {
+    for (const [combo, prefix] of [
+      ["Control+Shift+Digit8", "* "],
+      ["Control+Shift+Minus", "- "],
+      ["Control+Shift+Digit7", "1. "],
+      ["Control+Shift+Digit9", "- [ ] "],
+    ] as const) {
+      await composeNote(page, "milk");
+      await page.keyboard.press(combo);
+      await expect(editor(page)).toHaveValue(prefix + "milk");
+      await commit(page);
+    }
+  });
+
+  test("⇧⌘9 is the checklist, and the Apple Notes keys are gone (#316)", async ({ page }) => {
+    await composeNote(page, "milk");
+    await page.keyboard.press("Meta+Shift+Digit9");
+    await expect(editor(page)).toHaveValue("- [ ] milk");
+    await page.keyboard.press("Meta+Shift+KeyL");
+    await expect(editor(page)).toHaveValue("- [ ] milk");
+  });
+
+  test("⇧⌘- is bound on the physical key and its default action is prevented (#316)", async ({ page }) => {
+    await composeNote(page, "milk");
+    const prevented = await page.evaluate(() => {
+      const ev = new KeyboardEvent("keydown", { code: "Minus", key: "_", metaKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    });
+    expect(prevented).toBe(true);
+    await expect(editor(page)).toHaveValue("- milk");
+  });
+
+  test("a mixed selection is levelled up and blank lines are skipped, on the new keys (#316)", async ({ page }) => {
+    await composeNote(page, "* a\nb\n\nc");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Meta+Shift+Digit8");
+    await expect(editor(page)).toHaveValue("* a\n* b\n\n* c");
+    await page.keyboard.press("Meta+Shift+Digit8");
+    await expect(editor(page)).toHaveValue("a\nb\n\nc");
+  });
+
   test("pressing the same marker twice removes it", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("Meta+Shift+Digit8");
     await expect(editor(page)).toHaveValue("* milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("Meta+Shift+Digit8");
     await expect(editor(page)).toHaveValue("milk");
   });
 
   test("Enter opens the next item, and Enter on an empty one ends the list", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("Meta+Shift+Digit8");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toHaveValue("* milk\n* ");
     await page.keyboard.type("eggs");
@@ -152,7 +194,7 @@ test.describe("list shortcuts", () => {
 
   test("a numbered list increments as you go", async ({ page }) => {
     await composeNote(page, "first");
-    await page.keyboard.press("Meta+Shift+Digit9");
+    await page.keyboard.press("Meta+Shift+Digit7");
     await page.keyboard.press("Enter");
     await page.keyboard.type("second");
     await page.keyboard.press("Enter");
@@ -162,7 +204,7 @@ test.describe("list shortcuts", () => {
 
   test("Tab indents a list item and Shift+Tab brings it back", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("Meta+Shift+Digit8");
     await page.keyboard.press("Tab");
     await expect(editor(page)).toHaveValue("  * milk");
     await page.keyboard.press("Shift+Tab");
