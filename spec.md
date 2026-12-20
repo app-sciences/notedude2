@@ -256,6 +256,9 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `Shift+Z`        | IS         | Redo the last undone note action            |
 | `Shift+E`        | IS         | Export all notes (including archived) to a `notedude-YYYY-MM-DD.json` backup file — see **Export / Import** |
 | `Shift+I`        | IS         | Import notes from a backup file (opens the file picker) — see **Export / Import** |
+| `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
+| `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
+| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before, opening the target for editing. See **Navigation history** |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -294,6 +297,17 @@ In Idle State, `⌘C` / `Ctrl+C` copies the selected note to the clipboard.
 
 `⌘C` rather than `Shift+C`: `Shift+C` is compose-clean (#100), and copy is the reflex.
 
+**Modifier rules (#320).**
+
+- `Cmd/Ctrl` in this table means exactly one of the two. Holding both is not a binding.
+- `Esc` leaves the editor whatever modifiers are held, so the editor is never a trap.
+- **AltGr is a character key, never a shortcut.** On Windows and Linux AltGr arrives as
+  `Ctrl+Alt`, and on German, Polish, French, Nordic and many other layouts AltGr plus a digit
+  types `{ [ ] }`, `@` or `²`. A key press with AltGr held (`getModifierState("AltGraph")`)
+  is always text, so typing `}` never fires `Ctrl+Alt+0`.
+- The whole table is implemented as a pure state machine in `src/lib/keymap.ts` and tested
+  exhaustively, every mode against every key, in `src/lib/keymap.test.ts`.
+
 **Bare-key idle shortcuts ignore modifier combinations.** A bare key such as `c` or `p` does
 not fire while `⌘`, `Ctrl` or `Alt` is held unless that combination is explicitly bound.
 Before this, `⌘C` matched the bare `c` and composed a new note instead of copying (#211).
@@ -312,8 +326,34 @@ From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 15
 | `m`        | Open task-move overlay (includes `#tasks-done`) |
 
 - The filter is applied immediately and the first matching note is selected
-- If the second key is not one of the above, the prefix is cancelled silently
+- If the second key is not one of the above, the prefix is cancelled silently **and the key does nothing else** (#320). The same holds for the other chords, `d d`, `d m`, `l l` and `r r`: an armed chord owns the next bare key. So `d` then `Shift+D` neither deletes nor opens the donate page, and `d`, `t`, `d` never deletes
+- Chords with `⌘`, `Ctrl` or `Alt` held (`⌘C`, `⌘/`, `⌘[`) are not part of a chord and keep their own meaning
+- A chord lapses after 1500ms, and is cancelled when a command leaves Idle State
 - Shortcuts only fire from Idle State
+
+## Navigation history (#321)
+
+`⌘[` and `⌘]` move back and forward through the notes the user has selected, like a
+browser's back and forward buttons with notes for pages.
+
+- **Every selection is a visit**, however it happened: `j` / `k`, a click, a search, a task
+  filter, `c`. A visit is appended after the current position and drops every forward entry.
+  Selecting the note already at the current position records nothing.
+- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution) and open the
+  target note in Editing State with the caret at the end, saving the note being edited first.
+  They do nothing while an overlay (help, delete confirmation, task-move, attachments) is open.
+- Arriving at a note through history is **not** a visit, so going back and then forward
+  returns exactly where the user was.
+- **A note that no longer exists is skipped** (deleted, discarded, removed in another tab), in
+  both directions. When nothing exists in that direction, nothing happens: no note changes
+  and the state stays as it was.
+- History holds the newest 200 entries and lives for the session only.
+- `⌘` only, not `Ctrl`: `Ctrl+[` is Escape on some keyboards. A Windows and Linux binding is
+  open in #298.
+
+Implemented as pure functions in `src/lib/navHistory.ts`, tested against a reference model
+over every sequence of seven operations and through the state machine over every six-key
+sequence in `src/lib/navHistory.test.ts`.
 
 ## Task-Move Overlay
 
