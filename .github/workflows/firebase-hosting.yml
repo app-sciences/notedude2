@@ -77,6 +77,38 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The main suite on macOS and Windows; Ubuntu is the `test` job above (#322). Shortcuts
+  # differ per OS: e2e chords use Playwright's ControlOrMeta, so each runner presses its own
+  # primary modifier. Kept out of the deploy's `needs` until it has a clean record.
+  e2e-cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install chromium
+
+      - run: npx playwright test
+        shell: bash
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-${{ matrix.os }}
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
   deploy-staging:
     # Every merge to main lands on staging first (#171). Staging is a separate Firebase
     # project with its own Auth, Firestore and Storage, so QA there never touches real notes.

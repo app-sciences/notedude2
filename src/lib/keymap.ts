@@ -267,12 +267,21 @@ function resolvePrefix(prefix: Exclude<Prefix, null>, e: KeyLike): Command {
   return { type: "cancelPrefix" };
 }
 
+/**
+ * Dropdown arrows are plain arrows (Shift tolerated). With Ctrl, Alt or Cmd they belong to
+ * the OS (Ctrl+↑ is Mission Control on macOS, Ctrl+Alt+↑ switches workspace on GNOME) or to
+ * the text field (Cmd+↑ goes to the start), never to the dropdown (#322).
+ */
+function plainArrow(e: KeyLike, key: "ArrowDown" | "ArrowUp"): boolean {
+  return e.key === key && !e.metaKey && !e.ctrlKey && !e.altKey;
+}
+
 function resolveEditing(s: KeyState, e: KeyLike): Command | null {
   const mod = e.metaKey || e.ctrlKey;
 
   if (s.editorDropdown.open) {
-    if (e.key === "ArrowDown") return { type: "editorTagNext" };
-    if (e.key === "ArrowUp") return { type: "editorTagPrev" };
+    if (plainArrow(e, "ArrowDown")) return { type: "editorTagNext" };
+    if (plainArrow(e, "ArrowUp")) return { type: "editorTagPrev" };
     if (e.key === "Enter" && s.editorDropdown.highlighted) return { type: "editorTagPick" };
     if (e.key === "Escape") return { type: "editorTagDismiss" };
   }
@@ -304,8 +313,8 @@ function resolveSearch(s: KeyState, e: KeyLike): Command | null {
   if (s.searchDropdown.open) {
     // A chord, not a letter: the search input has focus, so anything typeable is query text.
     if (e.key === "Backspace" && e.shiftKey && s.searchDropdown.highlighted) return { type: "openSubstitute" };
-    if (e.key === "ArrowDown") return { type: "searchTagMove", dir: 1 };
-    if (e.key === "ArrowUp") return { type: "searchTagMove", dir: -1 };
+    if (plainArrow(e, "ArrowDown")) return { type: "searchTagMove", dir: 1 };
+    if (plainArrow(e, "ArrowUp")) return { type: "searchTagMove", dir: -1 };
     if (e.key === "Escape") return { type: "searchTagDismiss" };
     if (e.key === "Enter" && s.searchDropdown.highlighted) return { type: "searchTagInsert" };
   }
@@ -316,8 +325,8 @@ function resolveSearch(s: KeyState, e: KeyLike): Command | null {
 
 function resolveSubstitute(s: KeyState, e: KeyLike): Command | null {
   if (e.key === "Escape") return { type: "cancelSubstitute" };
-  if (e.key === "ArrowDown") return { type: "substituteTagMove", dir: 1 };
-  if (e.key === "ArrowUp") return { type: "substituteTagMove", dir: -1 };
+  if (plainArrow(e, "ArrowDown")) return { type: "substituteTagMove", dir: 1 };
+  if (plainArrow(e, "ArrowUp")) return { type: "substituteTagMove", dir: -1 };
   // A highlighted row fills the target in; committing takes a second, deliberate Enter.
   if (e.key === "Enter") return s.searchDropdown.highlighted ? { type: "substituteFill" } : { type: "applySubstitution" };
   return null;
