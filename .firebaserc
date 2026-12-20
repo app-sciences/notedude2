@@ -3,5 +3,21 @@
     "default": "client-david-website-agent",
     "dev": "client-david-website-agent",
     "production": "notedude-mcp"
+  },
+  "targets": {
+    "client-david-website-agent": {
+      "storage": {
+        "main": [
+          "client-david-website-agent.firebasestorage.app"
+        ]
+      }
+    },
+    "notedude-mcp": {
+      "storage": {
+        "main": [
+          "notedude-mcp.firebasestorage.app"
+        ]
+      }
+    }
   }
 }
