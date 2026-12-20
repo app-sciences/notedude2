@@ -92,7 +92,7 @@ default-src 'self';
 script-src 'self' https://apis.google.com https://www.googletagmanager.com 'sha256-…';
 connect-src 'self' https://*.googleapis.com https://securetoken.googleapis.com
   https://identitytoolkit.googleapis.com https://firebasestorage.googleapis.com
-  https://*.ingest.sentry.io https://www.google-analytics.com;
+  https://*.ingest.sentry.io https://*.ingest.de.sentry.io https://www.google-analytics.com;
 img-src 'self' data: blob: https://firebasestorage.googleapis.com https://*.googleusercontent.com;
 frame-src https://notedude2.firebaseapp.com https://accounts.google.com;
 style-src 'self' 'unsafe-inline'; font-src 'self' data:;
@@ -136,6 +136,11 @@ laptop.
 `scrubBreadcrumb` keeps `fetch`/`xhr` breadcrumbs, URL included. Firestore and Storage requests
 do not carry auth tokens in the URL today, but a Storage download URL does carry a bearer
 `token=` query parameter. Strip query strings from breadcrumb `data.url` as a backstop.
+
+Addressed in #332: `scrubBreadcrumb` now cuts the query string and fragment off breadcrumb
+`url`, `from` and `to`, and `scrubEvent` does the same to the page URL. The CSP draft above lists
+`*.ingest.de.sentry.io` because the Sentry organization is in the EU region, whose DSN hosts don't
+match `*.ingest.sentry.io`.
 
 ### L6. `firestore-debug.log` committed
 
