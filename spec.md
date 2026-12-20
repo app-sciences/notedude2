@@ -696,6 +696,15 @@ Page views only: the automatic `page_view` that `gtag('config', …)` sends on l
 
 Note content, titles, tags and search text; no user id, email or any other identity. `anonymize_ip` is on, and Google signals and ad personalization are off.
 
+### Testing (#324)
+
+- Without an ID: the main suite asserts no page loads `gtag.js` or contacts Google (`e2e/analytics.spec.ts`).
+- With an ID: `ANALYTICS_ON=true npx playwright test` builds the export with a fake `G-` ID,
+  stubs `gtag.js`, and asserts the script loads with that ID, the bootstrap carries exactly
+  `js` and one `config` with `anonymize_ip` on and signals off, and that note text, tags,
+  search text and the account email never appear in `dataLayer` or any request to a Google
+  host (`e2e/analytics-on.spec.ts`, CI job `analytics-on`).
+
 ## Markdown
 
 Notes support **three heading levels** and **three kinds of list** in the free tier. Bold,
