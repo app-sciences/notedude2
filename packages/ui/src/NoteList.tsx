@@ -3,7 +3,7 @@
 import React from "react";
 import { useTheme } from "./theme";
 import { NoteListItem } from "./NoteListItem";
-import type { NoteSummary } from "./noteText";
+import type { NoteSummary } from "./noteSummary";
 
 export interface NoteListProps {
   /** Active notes, in display order. */

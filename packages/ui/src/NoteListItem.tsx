@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTheme } from "./theme";
-import { formatTimestamp, getNoteMetaSnippet, getNoteTitle, type NoteSummary } from "./noteText";
+import { formatTimestamp, getNoteMetaSnippet, getNoteTitle, type NoteSummary } from "./noteSummary";
 
 export interface NoteListItemProps {
   note: NoteSummary;

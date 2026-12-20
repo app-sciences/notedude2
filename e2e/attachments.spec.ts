@@ -3,9 +3,9 @@ import { test, expect, type Page } from "@playwright/test";
 // Attachments (#259): paste a file or press Shift+Cmd/Ctrl+A in the editor. The /test harness
 // has no account, so it runs against the in-memory store — the same code path as Firebase.
 
-// 1x1 transparent PNG.
+// A 16×16 transparent PNG keeps the click target usable at fractional layout coordinates.
 const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAEklEQVR4nGNgGAWjYBSMAggAAAQQAAFVN1rQAAAAAElFTkSuQmCC",
   "base64",
 );
 

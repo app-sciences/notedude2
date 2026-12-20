@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, type Note } from "../lib/noteList";
+import { isArchiveKey } from "../lib/shortcuts";
 import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned, setNoteContent, accountHasNotes, createWelcomeNoteIfAbsent, WELCOME_NOTE_ID, type NoteData } from "../lib/notes";
 import { takePendingShare } from "../lib/share";
 import { isPremium } from "../lib/entitlement";
@@ -57,6 +59,8 @@ import {
   ThemeProvider,
   toggleHeading,
   toggleList,
+  setTask,
+  type TaskAction,
   zIndices,
   type HeadingLevel,
   type ListMarker,
@@ -82,21 +86,18 @@ const HEADING_KEYS: Record<string, HeadingLevel | undefined> = {
  * Apple Notes' list keys (`Shift+Cmd/Ctrl+7/8/9`), keyed by `KeyboardEvent.code` for the same
  * reason: `⇧⌘7` arrives as `"&"` in `e.key`.
  */
+const TASK_KEYS: Record<string, TaskAction | undefined> = {
+  KeyL: "todo",
+  KeyT: "todo",
+  KeyI: "progress",
+  KeyD: "done",
+};
+
 const LIST_KEYS: Record<string, ListMarker | undefined> = {
   Digit7: "bullet",
   Digit8: "dash",
   Digit9: "number",
 };
-
-interface Note {
-  id: string;
-  content: string;
-  pinned: boolean;
-  tagPinned: boolean;
-  createdAt: number;
-  updatedAt: number;
-  isNew?: boolean; // true until the user edits content for the first time
-}
 
 type AppState = "idle" | "editing" | "search" | "substitute";
 
@@ -136,23 +137,6 @@ function useIsNarrow(): boolean {
     return () => mq.removeEventListener("change", sync);
   }, []);
   return isNarrow;
-}
-
-// Tags a new note inherits from the active filter. #archived is excluded — inheriting it
-// would archive the note before a single character is typed.
-const NON_INHERITABLE_TAGS = new Set(["#archived"]);
-function inheritedTags(query: string): string[] {
-  const tags = (query.match(/#[\w-]+/g) ?? []).map((t) => t.toLowerCase());
-  return Array.from(new Set(tags)).filter((t) => !NON_INHERITABLE_TAGS.has(t));
-}
-
-function sortNotes(notes: Note[]): Note[] {
-  return [...notes].sort((a, b) => {
-    if (a.pinned && !b.pinned) return -1;
-    if (!a.pinned && b.pinned) return 1;
-    // Within same pin status, most recently modified first (#252)
-    return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt;
-  });
 }
 
 /** localStorage, or null where it is unavailable (SSR) or access throws (blocked storage). */
@@ -272,25 +256,6 @@ type NoteAction =
       entries: { noteId: string; before: string; after: string }[];
     };
 
-// Callers pass active (non-archived) notes only: a tag whose last remaining note has been
-// archived is no longer in use and must stop being suggested. See #90.
-function extractTags(notes: Note[]): { tag: string; lastUsed: number }[] {
-  const tagMap = new Map<string, number>();
-  for (const note of notes) {
-    const matches = note.content.match(/#[\w-]+/g);
-    if (matches) {
-      for (const raw of matches) {
-        const tag = raw.toLowerCase();
-        const existing = tagMap.get(tag) ?? 0;
-        if (note.updatedAt > existing) tagMap.set(tag, note.updatedAt);
-      }
-    }
-  }
-  return Array.from(tagMap.entries())
-    .map(([tag, lastUsed]) => ({ tag, lastUsed }))
-    .sort((a, b) => b.lastUsed - a.lastUsed || a.tag.localeCompare(b.tag));
-}
-
 function getCursorPixelPos(textarea: HTMLTextAreaElement, cursorPos: number): { top: number; left: number } {
   const style = window.getComputedStyle(textarea);
   const lineHeight = parseFloat(style.lineHeight) || 20;
@@ -302,13 +267,6 @@ function getCursorPixelPos(textarea: HTMLTextAreaElement, cursorPos: number): { 
   const top = PANE_PADDING + lineIndex * lineHeight + lineHeight - textarea.scrollTop;
   const left = PANE_PADDING; // left-align the dropdown under the line
   return { top, left };
-}
-
-// Returns the '#word' token immediately before the cursor, or null if none.
-function getHashTokenBeforeCursor(text: string, cursorPos: number): string | null {
-  const before = text.slice(0, cursorPos);
-  const match = before.match(/#[\w-]*$/);
-  return match ? match[0] : null;
 }
 
 // The help overlay's contents. Data rather than markup, so the shortcut list is editable
@@ -367,6 +325,9 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["t → l",   "#tasks-longterm"],
     ["t → d",   "#tasks-done"],
     ["t → m",   "move note to a task list (incl. done)"],
+    ["⇧⌘L",     "while editing: make the line a checklist item ☐; again removes it (⇧⌘T too, where the browser allows)"],
+    ["⇧⌘I",     "while editing: mark it ◐ in progress; again to untick"],
+    ["⇧⌘D",     "while editing: mark it ☑ done; again to untick"],
   ], "http://todude.org"],
   ["etc", [
     ["⇧⌫",      "on a highlighted tag: delete / rename / merge it everywhere"],
@@ -1845,6 +1806,11 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         fileInputRef.current?.click();
         return true;
       }
+      // Checklists (#263): L is Apple Notes' own key. T is the same action where the browser
+      // lets the page have it (an installed app window does; a Chrome tab reserves it to
+      // reopen a closed tab, so there it never arrives — which is why L exists).
+      const task = TASK_KEYS[e.code];
+      if (task) return commit(setTask(text, from, to, task));
       const marker = LIST_KEYS[e.code];
       if (marker) return commit(toggleList(text, from, to, marker));
     }
@@ -1878,6 +1844,18 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
       }
       if (showHelp) {
         const panel = document.querySelector<HTMLElement>('[data-testid="help-overlay-panel"]');
+        if (panel && e.key === "Tab") {
+          const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
+          if (links.length > 0) {
+            e.preventDefault();
+            const current = links.findIndex(link => link === document.activeElement);
+            const next = current < 0 ? (e.shiftKey ? links.length - 1 : 0)
+              : (current + (e.shiftKey ? -1 : 1) + links.length) % links.length;
+            links[next].focus();
+            return;
+          }
+        }
+        if (e.key === "Enter" && e.target instanceof HTMLAnchorElement && panel?.contains(e.target)) return;
         if (panel && scrollHelpPanel(panel, e)) return;
         setShowHelp(false);
         return;
@@ -2104,7 +2082,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           setShowHelp(true);
           return;
         }
-        if (e.key === "Y") {
+        if (isArchiveKey(e)) {
           e.preventDefault();
           const toArchive = notes.find((n) => n.id === selectedId);
           // On an archived note Shift+Y unarchives: never a second tag (#67), and an
@@ -2115,7 +2093,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             setNotes((prev) => prev.map((n) =>
               n.id === toArchive.id ? { ...n, content: newContent, updatedAt: Date.now() } : n
             ));
-            if (uid && !demo) setNoteContent(uid, toArchive.id, newContent);
+            // Same write path as archive: tracked, so a failed save shows, and journal-aware.
+            writeNoteContent(toArchive.id, newContent);
             pushAction({ kind: "unarchive", noteId: toArchive.id });
           } else if (toArchive) {
             // Next selection comes from the active list, so it never lands in the archive.
@@ -2373,7 +2352,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete]);
+  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent]);
 
   // Caps Lock is only readable off an event, so every key and click refreshes it (#232).
   const [capsLock, setCapsLock] = useState(false);
@@ -2696,7 +2675,11 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         <Footer />
 
         {showHelp && (
-          <HelpOverlay sections={SHORTCUT_SECTIONS} onDismiss={() => setShowHelp(false)} />
+          <HelpOverlay
+            sections={SHORTCUT_SECTIONS}
+            guide={{ label: "MCP integration", href: "/help/mcp.html" }}
+            onDismiss={() => setShowHelp(false)}
+          />
         )}
 
         {deleteCandidate && (

@@ -1396,6 +1396,32 @@ test.describe("Help Overlay", () => {
     await expect(page.getByTestId("help-overlay")).toBeVisible();
   });
 
+  test("opens the MCP integration guide from help", async ({ page }) => {
+    await page.keyboard.press("?");
+    const overlay = page.getByTestId("help-overlay");
+    await page.keyboard.press("Tab");
+    await expect(overlay.getByRole("link", { name: "MCP integration" })).toBeFocused();
+    const popup = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    const guide = await popup;
+    await expect(guide.getByRole("heading", { name: "Connect notedude to an AI assistant" })).toBeVisible();
+    await expect(guide.locator("main")).toContainText("https://notedude2-mcp.web.app/mcp");
+    await expect(overlay).toBeVisible();
+  });
+
+  test("r followed by r opens the issue email", async ({ page }) => {
+    await page.evaluate(() => {
+      window.open = (url) => {
+        document.body.dataset.opened = String(url);
+        return null;
+      };
+    });
+    await page.keyboard.press("r");
+    await expect(page.locator("body")).not.toHaveAttribute("data-opened", /.+/);
+    await page.keyboard.press("r");
+    await expect(page.locator("body")).toHaveAttribute("data-opened", "mailto:issues20260531@notedude.app");
+  });
+
   test("help overlay lists key shortcuts", async ({ page }) => {
     await page.keyboard.press("?");
     const overlay = page.getByTestId("help-overlay");
@@ -1586,6 +1612,54 @@ test.describe("Archive note (Shift+Y)", () => {
   test("Shift+Y is listed in help overlay", async ({ page }) => {
     await page.keyboard.press("?");
     await expect(page.getByTestId("help-overlay")).toContainText("Shift+Y");
+  });
+
+  // #295: with Caps Lock on, or from a tool that sends the base key plus Shift, Shift+Y
+  // arrives as a lowercase "y" with shiftKey set. The handler only matched "Y" and ignored it.
+  async function pressShiftLowerY(page: import("@playwright/test").Page) {
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "y", code: "KeyY", shiftKey: true, bubbles: true, cancelable: true,
+      }));
+    });
+  }
+
+  test("Shift+Y sent as a lowercase y with Shift archives, and again unarchives (#295)", async ({ page }) => {
+    const archived = page.locator("[data-testid='note-item'][data-archived='true']");
+    await pressShiftLowerY(page);
+    await expect(archived).toHaveCount(1);
+    await archived.first().click();
+    await page.getByTestId("app").focus();
+    await pressShiftLowerY(page);
+    await expect(archived).toHaveCount(0);
+    const content = await page.getByTestId("content-pane").innerText();
+    expect(content.match(/#archived/g) ?? []).toHaveLength(0);
+  });
+
+  test("Shift+Y archives right after Escape ends editing, and unarchives the same way (#295)", async ({ page }) => {
+    const archived = page.locator("[data-testid='note-item'][data-archived='true']");
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await page.keyboard.press("Shift+Y");
+    await expect(archived).toHaveCount(1);
+
+    await archived.first().click();
+    await page.getByTestId("app").focus();
+    await page.keyboard.press("e");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.locator("[data-testid='note-item'][data-selected='true']")).toHaveAttribute("data-archived", "true");
+    await page.keyboard.press("Shift+Y");
+    await expect(archived).toHaveCount(0);
+  });
+
+  test("Cmd+Y and Ctrl+Y do not archive; the key is Shift+Y (#168 not planned)", async ({ page }) => {
+    await page.keyboard.press("Meta+y");
+    await page.keyboard.press("Control+y");
+    await expect(page.locator("[data-testid='note-item'][data-archived='true']")).toHaveCount(0);
   });
 });
 
