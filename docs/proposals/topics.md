@@ -53,6 +53,8 @@ Topic page layout:
 2. Sections with headings and lists below it
 3. Each line links to its source passage; one keystroke jumps to that spot in the original note
 
+> **Note (2026-12-20):** the founder asked for N and T as the switch keys. Bare `t` already starts the task-list chords, so the architecture proposes `Shift+N` (Notes) and `Shift+T` (Topics). See [Topics mode in the web app](topics-architecture.md#topics-mode-in-the-web-app).
+
 **Consistency rule:** the same shortcuts, search box and behavior work in both modes. Search always covers whatever the list is showing; there are no special cases.
 
 ## Topic generation
@@ -65,6 +67,8 @@ A background job splits notes into passages, assigns each passage to one or more
 4. **Store:** save topic pages and passage links in the database so they are searchable
 
 **Model:** a cheap hosted non-frontier model (for example Qwen) through an API at launch. Sorting and summarizing need no frontier reasoning. Self-hosting or on-demand GPUs are deferred until volume justifies them.
+
+> **Note (2026-12-20):** after the hosted-Qwen research, the founder chose Gemini Flash on Google Cloud, called from Cloud Functions through Vertex AI. See [Model and provider](topics-architecture.md#model-and-provider).
 
 **Corrections:** users can move a passage to another topic, remove it, merge two topics, or rename one. Corrections are kept and respected on every rebuild.
 

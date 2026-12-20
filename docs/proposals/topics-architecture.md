@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Model:** Qwen4-35B-A3B, Qwen's first open-weight Qwen4 model (Apache 2.0, released 4 Dec 2026, 1M-token context). It is the strongest model under 150B parameters on the Artificial Analysis index and fast enough for live rebuilds. Open weights mean the same model runs on several hosts today and on our own GPUs later, so a host change never changes behaviour.
-- **Provider:** DeepInfra as primary and Together AI as fallback. Both serve the same weights from US infrastructure with zero data retention and no training on inputs. Alibaba Cloud's own API keeps prompts up to 30 days by default, and Google Vertex AI retired its managed Qwen models on 21 Oct 2026, so neither is recommended.
+- **Model:** Gemini 3.8 Flash (Google, released 2 Sep 2026), the founder's choice on 2026-12-20 after the hosted-Qwen research below. It scores 52 to 59 on the Artificial Analysis Intelligence Index, against 36 for Gemini 3.5 Flash-Lite and 25 for the best open Qwen. An eval gate before launch decides whether the cheaper Flash-Lite is good enough for the two sorting steps.
+- **How it runs:** the Gemini API on **Vertex AI** (Google Cloud's AI service, inside the same Firebase project), called from the Topics worker in Cloud Functions with the functions' own service account. No API key, no new vendor, same bill. Firebase AI Logic is built for calls from the browser or phone, so it doesn't fit a background job that also runs on MCP and sync writes.
 - **Pipeline:** a background worker in `notedude_mcp` (the existing Firebase Functions codebase) runs *split → chunk → assign → compile → validate → store*. Splitting is deterministic code; only changed text reaches the model.
 - **When pages rebuild:** two minutes after the user stops changing notes, and at most ten minutes after the first unbuilt change while they keep writing. Opening Topics mode with pending changes builds at once. Not on every save: the editor saves every 500 ms while typing.
-- **Caching:** content hashes at every step (block, passage, topic input), so unchanged text never goes to the model twice and duplicate jobs do nothing. The provider caches the stable prompt prefix. The web app reads finished pages from Firestore with its offline cache, so reading Topics never calls a model.
+- **Caching:** content hashes at every step (block, passage, topic input), so unchanged text never goes to the model twice and duplicate jobs do nothing. Vertex AI's own prompt cache is turned off for privacy, so every model call pays full input price. The web app reads finished pages from Firestore with its offline cache, so reading Topics never calls a model.
 - **Trust:** every compiled line must cite passages that exist, and numbers, dates, emails, URLs and tags in a line must appear word for word in its sources. Lines that fail are dropped, not shown. User corrections are applied in code after the model, so the model can never undo them.
-- **Privacy:** Topics is opt-in, notes with an exclusion tag are never sent, and turning Topics off deletes everything it derived. Notes themselves are never written by the worker.
-- **Cost:** about **$1.30 per month for a heavy writer** and **$0.30 for a typical one** with Qwen4-35B-A3B. Cost did not decide the model: the same workload on Qwen4-Max would be about $23 per month, and an eval gate picks the model on quality before launch.
+- **Privacy:** Topics is opt-in, notes with an exclusion tag are never sent, and turning Topics off deletes everything it derived. Note text goes only to Google, which already stores every note; Google doesn't train on it, and Vertex AI's prompt cache is turned off. One thing remains: Google may log prompts to detect abuse under its Cloud terms, which the privacy policy must say. Notes themselves are never written by the worker.
+- **Cost:** on Gemini 3.8 Flash at the January 2027 list price, about **$8 per month for a typical user and $32 for a heavy writer** (half that until 31 Dec 2026). Flash-Lite would be about $2 and $8; hosted Qwen about $0.30 and $1.30. Cost did not pick the model (project rule), but a heavy writer on Flash costs more than the proposed founding-member price, so per-user budgets matter.
 
 ## Contents
 
@@ -21,6 +21,7 @@
 - [When views are recalculated](#when-views-are-recalculated)
 - [Caching](#caching)
 - [Data model](#data-model)
+- [Topics mode in the web app](#topics-mode-in-the-web-app)
 - [Search in Topics mode](#search-in-topics-mode)
 - [Corrections](#corrections)
 - [Privacy, security and limits](#privacy-security-and-limits)
@@ -45,28 +46,91 @@ These facts constrain the design (checked in the repos on 2026-12-20):
 
 ## Model and provider
 
-### What is available (December 2026)
+> **Decision history:** the first draft of this proposal (2026-12-20) recommended Qwen4-35B-A3B on DeepInfra, as the spec suggested a hosted Qwen model. The same day the founder chose Gemini Flash on Google Cloud, deployed the simplest way, ideally through Firebase. The Qwen research stays below as the documented alternative.
 
-| Option | Qwen models | Data handling | Verdict |
-|---|---|---|---|
-| **Google Vertex AI** (our own cloud) | None managed. All four Qwen MaaS models (Qwen3-235B-2507, Qwen3-Coder-480B, Qwen3-Next-80B instruct and thinking) were **retired on 21 Oct 2026**; Google suggests self-deploying from Model Garden. | Google Cloud terms | Not available as an API. Self-deploying is the spec's deferred "self-host" path. |
-| **Amazon Bedrock** | Qwen3 generation only (2025 models: 235B-2507, Next-80B, 32B, Coder) | AWS terms | A generation behind, and adds a second cloud's credentials. |
-| **Alibaba Cloud Model Studio** (first party) | Everything, including closed models: Qwen4-Max (16 Nov 2026, $1.50 / $4.50 per M tokens), Qwen3.8-Flash ($0.15 / $0.47), and the open Qwen4-35B-A3B ($0.06 / $0.36). Regions include Singapore, US (Virginia) and Frankfurt. | Prompts and responses kept **up to 30 days** by default. Zero data retention only for enterprise customers through an account manager, and not for batch. Its no-training statement sits in the ZDR section only. | Best model range, weakest fit with "don't look". Keep as the source for Qwen4-Max in the eval only. |
-| **US inference hosts serving open weights** | Qwen4-35B-A3B and Qwen3.8-27B (both Apache 2.0) on DeepInfra, Together, Modal, CoreWeave and others | **DeepInfra:** inputs not stored on disk, content not logged, not used for training. **Together:** zero data retention is the default for new organisations, not used for training. | **Recommended.** Same weights on several hosts, so failover and a later move to self-hosting don't change outputs. |
+### Recommendation: Gemini 3.8 Flash on Vertex AI, called from Cloud Functions
 
-### Recommendation
+**Model: Gemini 3.8 Flash** for all three AI steps, with the eval gate deciding whether Gemini 3.5 Flash-Lite is good enough for chunk and assign.
 
-**Model: Qwen4-35B-A3B**, for all three AI steps, with an eval gate before launch.
+- **Quality:** Artificial Analysis Intelligence Index 52 at low thinking, 57 at medium, 59 at high, against 36 for 3.5 Flash-Lite and 25 for Qwen4-35B-A3B. About 300 output tokens per second.
+- **Settings:** the lowest thinking level for chunk and assign; low thinking for compile, raised to medium on a validation retry. Request structured output with a response schema, and still validate, because output can be cut off at the token limit.
+- **Price:** $0.75 / $3.75 per million tokens in / out until 31 Dec 2026, then $1.50 / $7.50 on the global endpoint, 10% more on a regional one. See [Cost per active user](#cost-per-active-user).
+- **Lifecycle:** Google retires Gemini versions on Vertex AI (2.5 Pro, Flash and Flash-Lite were shut down on 20 Oct 2026, with 3.x replacements named). Plan an upgrade about once a year: the model id is configuration, recorded on every page, and the eval reruns before each switch.
 
-- The strongest model under 150B parameters on the Artificial Analysis Intelligence Index (25, against 20 for Qwen3.8-27B), first of 54 models on Pydantic's structured-extraction benchmark (10/10 in tool-calling mode), 1M-token context, about 120 tokens per second, Apache 2.0.
-- **Cost did not decide this** (project rule). It is chosen for privacy (open weights on zero-retention hosts), portability (several hosts now, self-host later) and structured output. The caveat is real: one user-run test found Qwen3.8-27B follows formatting rules better. So the [evaluation gate](#evaluation-gate) compares Qwen4-35B-A3B, Qwen3.8-27B and Qwen4-Max on synthetic notes, and the winner on faithfulness ships, whatever it costs.
-- **Settings:** chunk and assign with reasoning off (`reasoning_effort: "none"`), compile with `reasoning_effort: "low"` because thinking helps format adherence, escalating to `"high"` on a validation retry. Start from Qwen's recommended sampling for each mode and tune in the eval. Always request `response_format: json_schema` (strict), and still validate, because output can be cut off at `max_tokens`.
+**How it is called.** The worker uses the `@google/genai` SDK in Vertex AI mode, authenticated as the Cloud Functions service account. It calls the regional endpoint in the same region as Firestore, so processing stays there; the global endpoint is 10% cheaper but may run anywhere.
 
-**Provider: DeepInfra primary, Together fallback.** Both expose an OpenAI-compatible API, so the existing `openai` SDK works with a different `baseURL` and key. Same weights on both means a fallback gives the same kind of output. Do not use either host's batch API: batch inputs are written to disk (Together keeps batch files 7 days), and Together's batch discount currently covers only two audio models, not chat models.
+| Way to call Gemini | Fit | Why |
+|---|---|---|
+| Firebase AI Logic | No | Client SDKs for web and mobile apps. Topics runs in the background on every note write, including MCP and sync writes when no app is open. Using it would mean the browser sends note text and writes topic pages itself. |
+| Genkit in Cloud Functions | Not needed now | Firebase's server-side AI framework. Its monitoring records every step's inputs and outputs by default (`disableLoggingInputAndOutput: false`), which would put note text into Google Cloud logs unless turned off. The pipeline is three calls with fixed schemas and doesn't need a framework. Its dev tools could help the eval later. |
+| **Gemini API on Vertex AI from Functions** | **Yes** | One small adapter behind a new `TopicModel` port (next to the existing `AiProcessor` port), no API key or secret (IAM only), same project and bill as Firebase, regional processing, and half-price batch jobs for the weekly free tier. |
 
-**Embeddings: not at launch.** A user's topic catalog fits in the prompt (300 topics at about 50 tokens each is 15k tokens, cached as a prefix). When a user passes about 300 topics, add an open Qwen embedding model and Firestore vector search (up to 2048 dimensions, flat index, nearest-neighbour queries) to shortlist the 30 most likely topics per passage.
+### One-time setup per Firebase project (DEV and PROD)
 
-**One port, swappable.** A `TopicModel` port with one OpenAI-compatible adapter. Provider, model id and prompt version are configuration and are recorded on every compiled page, so a change of model triggers a controlled recompile (see [invalidation](#what-invalidates-what)).
+1. Turn on the Vertex AI API (`aiplatform.googleapis.com`). The CI deploy account can't enable APIs, so this is one Cloud Shell line or one console click.
+2. Give the Cloud Functions runtime service account the Vertex AI User role (`roles/aiplatform.user`).
+3. Turn off Vertex AI's prompt cache for the project: one `cacheConfig` call with `disableCache: true`, which needs the Vertex AI Administrator role once.
+
+There is no API key, no secret and no new vendor account. Usage bills to the project's existing Blaze plan.
+
+### Data handling on Vertex AI
+
+| Question | Answer |
+|---|---|
+| Who sees note text | Google only. Google already stores every note in Firestore under the same Google Cloud terms, so no new company is added. |
+| Training | "Google won't use your data to train or fine-tune any AI/ML models without your prior permission or instruction." |
+| Prompt cache | In-memory and durable caching are on by default, deleted within 24 hours. Turned off in setup step 3. |
+| Request and response logging | Off by default; stays off. |
+| Abuse monitoring | Google may log prompts to detect abuse under the Google Cloud Terms of Service. Google's zero-retention page describes no opt-out for Gemini. This is the one remaining retention and goes into the privacy policy (#330). |
+| Location | Regional endpoint in the Firestore region. |
+| Safety filters | The adjustable harm filters are off unless a request turns them on; the worker sets them off explicitly. Built-in protections against child exploitation, cyberattacks and weapons can't be turned off, and responses that would reveal sensitive personal numbers (account numbers, national ids) are blocked. |
+
+**Handling blocked calls.** Before sending, code masks card numbers (Luhn-checked), IBANs and national-id patterns, so they never leave and pages never show them. If a call is still blocked, the topic compiles without that passage and the page shows a visible line, "one passage couldn't be summarised", that links to it. Nothing goes missing silently.
+
+### Fallback and alternatives
+
+- **Automatic:** retry with backoff, then the other endpoint (global) or Gemini 3.5 Flash-Lite in the same project. If those fail too, the previous page stays, marked stale. There is no automatic fallback to another company, because that would send note text to a second sub-processor without the user knowing.
+- **Documented alternative: Qwen** (research below). Same `TopicModel` port with an OpenAI-compatible adapter. About 25 times cheaper than Flash, lower on the quality index, and it adds a sub-processor and an API key. Switching is a configuration change plus a privacy policy update.
+- **Later:** self-deploying an open model in Vertex AI Model Garden inside our own project. That pays for GPU endpoints around the clock, so it's only worth it at volume.
+
+**Embeddings: not at launch.** A user's topic catalog fits in the prompt (300 topics at about 50 tokens each is 15k tokens). When a user passes about 300 topics, add a Vertex AI embedding model and Firestore vector search (up to 2048 dimensions, flat index, nearest-neighbour queries) to shortlist the 30 most likely topics per passage.
+
+### Qwen alternative (research, December 2026)
+
+#### Hosted Qwen options (December 2026)
+
+There are two first-party ways to use Qwen, both run by Alibaba Cloud: **Model Studio** (the established API, with regional workspaces) and **Qwen Cloud** (a newer developer platform launched in Singapore on 26 May 2026). There are also independent hosts serving the open weights, and the big clouds.
+
+**For the recommended model, Qwen4-35B-A3B:**
+
+| Host | Price per M tokens, in / out | Stores prompts? | Trains on them? | Screens content? | Where inference runs | Measured speed |
+|---|---|---|---|---|---|---|
+| **Qwen Cloud** (Alibaba) | Pay-as-you-go or monthly Token Plan (per-model price not checked) | No: processed in memory; Responses API conversation links kept 7 days | No | **Yes, every request, can't be turned off.** Flagged input or output fails with HTTP 400 `data_inspection_failed` | Not documented (launched in Singapore) | Not measured separately |
+| **Model Studio, Singapore** (International scope) | $0.06 / $0.36, cache hit $0.003 | **Yes, up to 30 days** by default. Zero retention only for enterprise customers through an account manager, and never for batch | No ("never uses your data for model training"; SOC 2 audited) | Content-security interceptions exist and are kept up to 2 years | Singapore, inference anywhere in the International scope (outside mainland China) | OpenRouter: 0.66 s latency, 100 tokens/s. Artificial Analysis, thinking on: 38 s to first answer token |
+| **Model Studio, Virginia or Frankfurt** | $0.057 / $0.339 | Same as Singapore | No | Same as Singapore | Data stored in the region, but this model is offered only with **Global** scope, so inference can run outside the US or EU | Not measured separately |
+| **DeepInfra** | $0.06 / $0.36, cached input 5% | No: not written to disk, content not logged | No | None at the host | US company; its privacy page doesn't state a location | OpenRouter: 0.32 s latency, 179 tokens/s. Artificial Analysis, thinking on: 14.7 s to first answer token |
+| **Together AI** | Listed; price not checked | No: zero retention is the default for new organisations | No | None at the host | US company; location not stated | Not measured on these pages |
+
+**Other options:**
+
+| Option | Status |
+|---|---|
+| **Google Vertex AI** (our own cloud) | No managed Qwen. All four Qwen MaaS models (Qwen3-235B-2507, Qwen3-Coder-480B, Qwen3-Next-80B instruct and thinking) were **retired on 21 Oct 2026**; Google suggests self-deploying from Model Garden, which is the spec's deferred "self-host" path. |
+| **Amazon Bedrock** | Qwen3 generation only (2025 models). A generation behind, and adds a second cloud's credentials. |
+| **Closed Qwen models** (Qwen4-Max, 16 Nov 2026, $1.50 / $4.50; Qwen3.8-Flash, $0.15 / $0.47) | Alibaba only (Model Studio or Qwen Cloud). Used in the eval as the quality ceiling. |
+
+#### Why not Alibaba's own hosting
+
+Alibaba is a reasonable choice and isn't ruled out. Four things tip it to the independent hosts today:
+
+1. **Stored prompts (Model Studio only).** Model Studio keeps prompts and responses for up to 30 days unless an enterprise zero-retention contract is in place. Qwen Cloud says it keeps nothing after the response, so this point does not apply to Qwen Cloud.
+2. **Mandatory screening (both).** Qwen Cloud screens every input and output and can't be told not to; a flagged request simply fails. Model Studio keeps content its filter intercepts for up to 2 years. Notes are private writing: health, legal, money, relationships, fiction, politics. That is where filters misfire, and a note that fails would quietly never appear in its topic page, with nothing the user can do. The independent hosts don't screen. The model itself may still refuse or soften some topics, which the eval checks on every host.
+3. **Speed.** On the same model, Alibaba's endpoint showed about half the throughput and twice the latency of DeepInfra on OpenRouter, and was 2.6 times slower to its first answer with thinking on in Artificial Analysis' runs.
+4. **Location.** For this model, Model Studio's US and EU regions offer only Global scope, so inference can leave the region. Qwen Cloud doesn't document where inference runs.
+
+**What Alibaba does better:** it is the only source of the closed Qwen models; as the model's maker it serves the reference weights (independent hosts may quantize, though one study found FP8 and NVFP4 within measurement noise for this model); it has the same price, explicit and implicit prompt caching, 1M free tokens, and a SOC 2 report.
+
+**If Qwen is chosen later:** Qwen4-35B-A3B on DeepInfra, with Together as its fallback (same weights). Reasoning off for chunk and assign, low for compile, `response_format: json_schema` (strict), and no batch APIs, because batch inputs are written to disk (Together keeps batch files 7 days). Run the eval on the exact endpoints, since independent hosts may quantize. Apply for Model Studio's enterprise zero retention only if a closed Qwen model is needed.
 
 ## Pipeline
 
@@ -79,13 +143,13 @@ flowchart TD
     UI["Open Topics mode<br/>or 'rebuild now'"] --> B
     E -->|"2 min idle, max 10 min"| B["Build task<br/>one per user, lease"]
     B --> S["1 Split into blocks<br/>no AI, block hashes"]
-    S -->|only changed blocks| C["2 Chunk<br/>Qwen, skip short notes"]
-    C --> A["3 Assign to topics<br/>Qwen, catalog prefix cached"]
+    S -->|only changed blocks| C["2 Chunk<br/>Gemini, skip short notes"]
+    C --> A["3 Assign to topics<br/>Gemini, catalog first"]
     A --> K["Apply user corrections<br/>in code, after the model"]
-    K --> P["4 Compile affected topics<br/>Qwen, only if inputHash changed"]
+    K --> P["4 Compile affected topics<br/>Gemini, only if inputHash changed"]
     P --> V["Validate every line<br/>sources and exact tokens"]
     V -->|pass| D["5 Store pages<br/>users/{uid}/topics"]
-    V -->|fail| R["retry, then fallback provider,<br/>else keep old page, mark stale"]
+    V -->|fail| R["retry, then fallback model,<br/>else keep old page, mark stale"]
     D --> CL["Web app reads pages<br/>Firestore, offline cache"]
 ```
 
@@ -103,7 +167,7 @@ Notes carrying the exclusion tag (name to decide, for example `#private`) are ne
 
 ### 3. Assign (AI)
 
-- **Input:** the topic catalog first (id, title, one-line description, aliases from merges, three recent passage subjects), then up to 20 new or changed passages (subject, text, note title, date). The catalog is a stable prefix, so the provider's prompt cache serves it (DeepInfra bills cached input at 5%).
+- **Input:** the topic catalog first (id, title, one-line description, aliases from merges, three recent passage subjects), then up to 20 new or changed passages (subject, text, note title, date). The catalog comes first and stays the same between calls.
 - **Output per passage:** up to three topics with one marked primary and a confidence, or a proposed new topic (title and description), or none.
 - **Corrections win:** after the model answers, code applies the user's corrections. A passage the user moved stays where they put it; a passage they removed from a topic never returns to it; merged topics resolve through the alias map; renamed titles are locked; dismissed titles are listed in the prompt as "do not propose".
 - **Topic sprawl guard** (the complaint against Mem): a proposed topic starts as *forming*, hidden from the list, until at least two passages from at least two notes support it. Then it appears with a "new" badge. Titles are de-duplicated by normalised match, and the model sees the catalog when proposing.
@@ -132,7 +196,7 @@ Notes carrying the exclusion tag (name to decide, for example `#private`) are ne
   2. **exact tokens:** every number, date, amount, email, URL, `#tag` and `@handle` in the line appears word for word in one of its cited passages. This keeps the spec's promise that exact matches always work, and catches the most harmful kind of made-up detail;
   3. no raw HTML, and links only to URLs present in the cited passages.
 
-  A failing line is dropped. If more than 10% of lines fail, the compile is retried once with higher reasoning, then once on the fallback provider. If that still fails, the previous page stays and is marked stale. A user never sees an unvalidated page.
+  A failing line is dropped. If more than 10% of lines fail, the compile is retried once at a higher thinking level, then once on the fallback model. If that still fails, the previous page stays and is marked stale. A user never sees an unvalidated page.
 - **Sections the AI doesn't write:** the web app renders **Open tasks** (task notes among this topic's sources, with age on the list from #340's `listedAt`) and **Sources** (the notes behind the page, with dates) itself, from data it already holds. They are always current, even between rebuilds.
 - **Big topics:** if a topic's passages pass about 40k tokens, compile per section and cache each section by the hash of its passage set, then write the summary over the section results. A 1M-token context fits more, but quality drops on very long inputs, and smaller calls retry cheaply.
 
@@ -163,7 +227,7 @@ The worker writes the page and passage references to `users/{uid}/topics/{topicI
 4. One build per user at a time: the job takes a lease on `users/{uid}/topicsMeta/state` in a transaction; a second job finds the lease and re-enqueues.
 5. Triggers and tasks are both at-least-once and unordered, so the build is idempotent: every step is keyed by content hashes. A queue marker is deleted only if its `changedAt` is unchanged since the build read it, so an edit that lands mid-build is not lost.
 
-Queue settings to start from: `maxConcurrentDispatches` sized to the provider's rate limit, five attempts with backoff, and a 15-minute dispatch deadline (Cloud Tasks allows 15 s to 30 min). Backfills use a separate, slower queue so a new user's first build never delays live rebuilds.
+Queue settings to start from: `maxConcurrentDispatches` sized to the project's Vertex AI quota for the model, five attempts with backoff, and a 15-minute dispatch deadline (Cloud Tasks allows 15 s to 30 min). Backfills use a separate, slower queue so a new user's first build never delays live rebuilds.
 
 ## Caching
 
@@ -174,10 +238,10 @@ Queue settings to start from: `maxConcurrentDispatches` sized to the provider's 
 | Passages | passage id and text hash | Unchanged passages keep their topics without a model call |
 | Topic input | `inputHash` = hash of (passage ids and text hashes, corrections version, prompt version, model id) | Unchanged topics are never recompiled; duplicate jobs do nothing |
 | Big-topic sections | hash of the section's passage set | Only changed sections recompile |
-| Provider prompt cache | stable prefix: instructions, then catalog, then per-call text | Cached input billed at 5% on DeepInfra |
+| Model prompt cache | none | Vertex AI's cache is turned off for privacy (it keeps prompts up to 24 hours). The costs below assume no cache discount. |
 | Web app | finished pages in Firestore, read through the app's existing offline persistence | Topics mode opens instantly and offline; reading never calls a model |
 
-Nothing is cached at the provider beyond its in-memory prefix cache: zero data retention, no batch files, no stored prompts.
+Nothing is cached at Google's side: Vertex AI caching is off and request logging stays off. The weekly tier's batch files live in our own project's storage and are deleted after each run.
 
 ### What invalidates what
 
@@ -195,6 +259,11 @@ Nothing is cached at the provider beyond its in-memory prefix cache: zero data r
 
 Topics adds collections under the user; the note schema does not change.
 
+**In plain terms: one document per topic.** Each topic is a single Firestore document holding its title and the whole finished page: summary, sections, and the source links on every line. It also lists the slices of notes it draws on (`passageRefs`), so the web app can search and jump to sources without reading anything else. The worker keeps one small document per passage for its own bookkeeping (offsets, hash, which topics it belongs to; never a copy of note text), and each correction is its own small document.
+
+**Size:** Firestore caps a document at 1 MiB. A 200-line page with its sources is roughly 50 KB, and 2,000 passage references add about 120 KB, so a topic stays well under the cap. If a topic ever passes about 5,000 passage references, the references move to a subcollection.
+
+
 | Path | Written by | Read by | Contents |
 |---|---|---|---|
 | `users/{uid}/topics/{topicId}` | worker | web app | `title`, `titleBy` (`ai` or `user`), `description`, `status` (`forming`, `active`, `dismissed`, `merged`), `mergedInto`, `page` (TopicPage), `passageRefs` (`[{ id, noteId, start, end }]`), `sourceNoteIds`, `stale`, `compiledAt`, `inputHash`, `model`, `provider`, `promptVersion`, `createdAt`, `updatedAt` |
@@ -209,11 +278,32 @@ Topics adds collections under the user; the note schema does not change.
 - **Rules:** `topics`, `passages`, `topicsQueue` and `topicsMeta/state` are read-only to the owner (the worker uses the Admin SDK). `topicCorrections` and `topicsMeta/settings` accept owner writes that pass a closed `hasOnly` schema, like notes. The web app owns `firestore.rules`, so the rules ship with the web app before the worker needs them.
 - **Size:** a topic document must stay under Firestore's 1 MiB limit. Cap a page at about 200 lines and move older detail into the big-topic section path.
 
+## Topics mode in the web app
+
+**Switching lists: `Shift+N` for Notes, `Shift+T` for Topics** (founder asked for N and T, 2026-12-20).
+
+- Bare `t` can't be used: it already starts the task-list chords (`t i`, `t t`, `t n`, `t l`, `t d`, `t m`). Taking it would break all six, or make every `t` wait 1.5 seconds. Bare `n` is free but would leave the pair lopsided.
+- `Shift+N` and `Shift+T` are unused in Idle and fit the app's existing capital-letter commands (`C`, `P`, `Y`, `D`, `E`, `I`). Chrome only reserves them with Ctrl held (`Ctrl+Shift+N`, `Ctrl+Shift+T`), which the app doesn't use.
+- Like every bare-key command they work in Idle only; while editing or searching, letters type.
+- Pressing the key for the list already showing does nothing.
+- The search box keeps its query when the list changes, so switching lists re-runs the query in the other mode. That covers the spec's "one shortcut re-runs the current query in the other mode" without another key.
+- The phone command keypad gets `N` and `T` keys.
+- `reservedShortcuts.test.ts` and the help overlay list both keys before any code lands.
+
+**List rows:** topic title, the first summary sentence, number of source notes, a "new" badge for topics that just appeared, and the last rebuild time in the row's detail. The task chords still work in Topics mode and, by the consistency rule, narrow the list to topics whose sources carry that task tag.
+
+**Updating, never blank:**
+
+- Opening the Topics list with changes pending starts a build right away. The stored pages show at once.
+- Topics being rebuilt carry a small "updating" mark on their row, and the mode line (the app's home for passing hints) says, for example, "updating 3 topics". Both clear when the build lands, usually within seconds.
+- A page that updates while being read changes in place and keeps the reader at the same section. The list doesn't reorder under the user: rows keep their places until the user leaves the list and comes back.
+- If a build failed or the daily budget paused it, the row says "may be out of date" and the page header gives the last rebuild time. A key to rebuild one topic by hand is left to the design review (bare `r` already starts the report-issue chord).
+
 ## Search in Topics mode
 
 - The search box runs the same `noteMatchesQuery` over each topic's page text and over the source text of its passages (the browser already holds every note, and `passageRefs` say which slice of which note belongs to the topic). A topic matches if either does.
 - Each result row names the source notes that matched, so a remembered word always leads back to the original.
-- One shortcut re-runs the current query in the other mode.
+- Switching lists with `Shift+N` / `Shift+T` keeps the query, so it re-runs in the other mode.
 - Fuzzy and SQL search arrive with the search work in the product-direction proposal, for both modes at once, keeping the spec's consistency rule.
 
 ## Corrections
@@ -228,11 +318,11 @@ The spec asks how corrections are shown and undone. Proposed:
 
 ## Privacy, security and limits
 
-- **Opt-in.** Topics stays off until the user turns it on. The first visit to Topics mode says, in plain words, what is sent, to which provider, that nothing is stored or used for training there, and how to exclude notes. This follows the product rule "don't look, don't be evil". No note leaves the app for an AI model without that yes.
+- **Opt-in.** Topics stays off until the user turns it on. The first visit to Topics mode says, in plain words, what is sent, that it goes to Google's Gemini in the same Google Cloud project that already stores the notes, that Google doesn't train on it, and how to exclude notes. This follows the product rule "don't look, don't be evil". No note leaves the app for an AI model without that yes.
 - **What is sent:** passage text, note titles and dates, and topic titles. Never the user's id or email; requests carry an opaque id.
 - **Exclusions:** notes with the exclusion tag are never sent. Archived notes are not compiled.
 - **Deletion:** deleting a note removes its passages and recompiles the topics it fed. Turning Topics off deletes topics, passages, corrections and queue documents within minutes.
-- **Privacy policy:** the provider is a sub-processor and goes into the policy tracked in #330, with its data processing terms on file.
+- **Privacy policy:** Google is already the sub-processor for Firebase. The policy tracked in #330 adds Gemini on Vertex AI as a use and says that Google may log prompts for abuse monitoring.
 - **Prompt injection:** note text is untrusted (shared text, saved AI chats, MCP writes). The model has no tools and can't act; its output is schema-checked JSON rendered as text; every line must cite a passage and pass the exact-token check. The worst an injected note can do is distort that same user's pages, visibly, with sources. Injection payloads are part of the eval set, as OWASP's prompt injection guidance recommends.
 - **Cost limits:** a per-user daily token budget (start around ten times the heavy-writer estimate); past it, live builds pause until the next day and the Topics list says so. A global daily spend cap with alerts at 50, 80 and 100%, and a kill-switch parameter.
 - **Monitoring:** per build, log tokens, latency, lines dropped by validation, retries and fallbacks, never note text. Errors go to Sentry under the spec's existing rule that note content never leaves the device in error events. Alert on a rising drop or fallback rate.
@@ -243,28 +333,34 @@ Before launch, and again on every model or prompt change:
 
 - **Data:** 30 to 50 synthetic accounts, never real notes. A long running note, many short notes, task lists, meeting notes, client names that overlap, checklists and tables (structured notes were a Mem complaint), several languages, and injection payloads, all hand-labelled with the right topics.
 - **Measures:** assignment precision and recall; topics per 100 passages (sprawl); citation validity (must be 100% after validation); share of lines dropped; faithfulness judged by a stronger model plus human spot checks; how much a page changes after a one-line edit (stability); p95 build time; cost per build.
-- **Candidates:** Qwen4-35B-A3B, Qwen3.8-27B, and Qwen4-Max as the quality ceiling (synthetic data only, so Alibaba's retention doesn't matter here). The winner on faithfulness and assignment ships.
+- **Candidates:** Gemini 3.8 Flash for all steps; Gemini 3.5 Flash-Lite for chunk and assign (and for compile, to see the gap); Qwen4-35B-A3B on DeepInfra as the documented alternative. Flash ships unless Flash-Lite matches it on a step, in which case that step moves to Flash-Lite.
+- **Blocked calls:** count calls blocked by Gemini's built-in protections per 1,000 passages, with and without the number masking, on sensitive but ordinary notes (health, money, legal, fiction).
+- **Where it runs:** the eval needs Vertex AI turned on in DEV and a service account. This cloud session has no Google credentials, so it runs in DEV after setup, or from the founder's Mac.
 
 ## Cost per active user
 
-Assumptions for a **heavy writer**: 12 builds a day; per build one chunk call (2.5k tokens in, 0.3k out), one assign call (7.5k in with a 100-topic catalog, 0.4k out) and two topic compiles (9k in, 2.2k out each including reasoning). That is about 336k tokens in and 61k out per day. A **typical user** is a quarter of that. Cached-prefix discounts are ignored, so these are upper bounds.
+Assumptions for a **heavy writer**: 12 builds a day; per build one chunk call (2.5k tokens in, 0.3k out), one assign call (7.5k in with a 100-topic catalog, 0.4k out) and two topic compiles (9k in, 2.2k out each including reasoning). That is about 336k tokens in and 61k out per day. A **typical user** is a quarter of that. Vertex AI's prompt cache is off, so no cached-input discount applies; the counts themselves are upper bounds.
 
-| Model (host, price per M tokens in / out) | Heavy writer, per month | Typical, per month | First backfill of 500 notes |
+| Model (price per M tokens in / out, regional endpoint) | Heavy writer, per month | Typical, per month | First backfill of 500 notes |
 |---|---|---|---|
-| **Qwen4-35B-A3B** (DeepInfra, $0.06 / $0.36) | **$1.27** | **$0.32** | $0.14 |
-| Qwen3.8-27B (DeepInfra, $0.15 / $1.875) | $4.95 | $1.24 | about $0.55 |
-| Qwen4-Max (Alibaba, $1.50 / $4.50) | $23.40 | $5.85 | about $2.70 |
+| **Gemini 3.8 Flash** from 1 Jan 2027 ($1.65 / $8.25) | **$31.80** | **$7.95** | $3.63 |
+| Gemini 3.8 Flash at the intro price until 31 Dec 2026 ($0.825 / $4.125) | $15.90 | $3.97 | $1.82 |
+| Gemini 3.5 Flash-Lite for chunk and assign, 3.8 Flash for compile | $25.60 | $6.40 | about $3 |
+| Gemini 3.5 Flash-Lite for everything ($0.33 / $2.75) | $8.38 | $2.09 | $0.95 |
+| Qwen4-35B-A3B on DeepInfra, the alternative ($0.06 / $0.36) | $1.27 | $0.32 | $0.14 |
 
-- **Weekly free tier** (one build a week): about $0.06 per month on Qwen4-35B-A3B.
+- **Compile dominates:** it is about two thirds of input and most of output, so moving only the sorting steps to Flash-Lite saves little.
+- **Global endpoint:** 10% cheaper, but processing may leave the region.
+- **Weekly free tier** (one build a week, Vertex AI batch at half price): about $0.76 per month on Flash, $0.21 on Flash-Lite.
 - **Firebase** (trigger runs, queue writes, tasks, page writes): a few cents per heavy user per month.
-- **Against pricing:** the proposed founding-member price is $30 a year, about $2.50 a month. On Qwen4-35B-A3B a heavy writer costs about half of that; on Qwen3.8-27B about twice that; on Qwen4-Max about nine times. The eval result therefore matters for pricing too.
+- **Against pricing:** the proposed founding-member price is $30 a year, about $2.50 a month. On Flash a typical user costs about three times that and a heavy writer about thirteen times. The per-user daily budget, the weekly tier for free users and the eval's Flash-Lite check are the levers.
 
 ## Where the code goes
 
 | Repo | What |
 |---|---|
 | `notedude-core` (shared, public) | Block splitter, hashing, passage anchoring and re-anchoring, corrections reducer, `TopicPage` schema (zod) and line validator including the exact-token check. Pure functions, used by both the worker and the web app. |
-| `notedude_mcp` (private) | The worker: Firestore trigger, task queue function, `topicsBuildNow` callable, weekly and consolidation schedules, the `TopicModel` port with its OpenAI-compatible adapter, prompts. Ships dark behind a `TOPICS_ENABLED` parameter. Secrets `DEEPINFRA_API_KEY` and `TOGETHER_API_KEY` in Secret Manager in each project. The trigger must run in a region that matches the PROD Firestore location still being chosen. |
+| `notedude_mcp` (private) | The worker: Firestore trigger, task queue function, `topicsBuildNow` callable, weekly and consolidation schedules, the new `TopicModel` port with its Vertex AI adapter (`@google/genai`), prompts. Ships dark behind a `TOPICS_ENABLED` parameter. No secrets: Vertex AI uses the functions' service account (the Qwen alternative would add a `DEEPINFRA_API_KEY` secret). The trigger must run in a region that matches the PROD Firestore location still being chosen. |
 | `notedude2` (web app, public) | Topics mode: list, read-only page, jump to source, Open tasks and Sources sections, corrections, search, opt-in screen, Firestore rules for the new collections, and the `spec.md` sections once decided. |
 | Later | Read-only MCP tools (`list_topics`, `get_topic`), so AI clients can use topic pages, which fits "their hard drive". Voice capture in `notedude_mobile`. |
 
@@ -290,7 +386,7 @@ These are recommendations for the founder to accept or change.
 | Can a passage belong to several topics? | Yes, up to three, one of them primary. A meeting note about a client and a project belongs to both. More than three dilutes pages. |
 | Does the user approve new topics? | No approval queue, which would bring filing back. The AI creates topics, but a topic stays hidden until two passages from two notes support it, then shows a "new" badge. Dismissing one is a single key and its title is never proposed again. |
 | How are corrections shown and undone? | A "placed by you" mark per line, a corrections list per topic, `⌘Z` right away or undo from the list later. See [Corrections](#corrections). |
-| Which model and provider, and cost per active user? | Qwen4-35B-A3B on DeepInfra with Together as fallback, about $1.30 per month heavy and $0.30 typical, subject to the eval gate. |
+| Which model and provider, and cost per active user? | Gemini 3.8 Flash on Vertex AI in the same Firebase project (founder's choice, 2026-12-20), called from Cloud Functions. The eval may move chunk and assign to 3.5 Flash-Lite. About $8 per month typical and $32 heavy at 2027 prices. |
 | Name for the long running note | Product naming, not architecture. Left open. |
 | *(new)* Opt-in? | Yes: nothing is sent to a model until the user turns Topics on. |
 | *(new)* Before or after billing? | #173 makes everything free at launch. If Topics ships first, everyone gets live rebuilds under the per-user budget; the weekly tier waits for billing. |
@@ -302,10 +398,12 @@ These are recommendations for the founder to accept or change.
 |---|---|
 | Wrong or over-eager filing (Mem's reputation) | Support threshold for new topics, citations on every line, corrections that always win, consolidation pass, eval measures for sprawl |
 | Made-up details | Exact-token check, dropped lines, previous page kept on failure |
-| Provider outage | Fallback host with the same weights; otherwise pages stay readable and marked stale |
-| Model retired (Vertex retired its Qwen models about 14 months after adding them) | Open weights on two hosts, self-hosting as the exit, model id on every page, tested recompile path |
+| Vertex AI outage | Other endpoint or Flash-Lite in the same project; otherwise pages stay readable and marked stale |
+| Model retired (Google shut down Gemini 2.5 on Vertex AI on 20 Oct 2026) | Model id in configuration and on every page, eval rerun before each upgrade, tested recompile path, Qwen adapter as the exit |
+| Model cost above subscription price | Per-user daily budget, weekly tier for free users, Flash-Lite where the eval allows |
+| Calls blocked by Gemini's built-in filters | Masking of account and id numbers before sending, visible "couldn't summarise" line, blocked-call rate in the eval |
 | Cost runaway or abuse | Per-user budget, global cap with alerts, kill switch, separate backfill queue |
-| Privacy perception | Opt-in, zero-retention hosts, exclusion tag, no stored text in passages, full delete on opt-out, privacy policy |
+| Privacy perception | Opt-in, no new company sees notes, Vertex AI caching off, exclusion tag, no stored text in passages, full delete on opt-out, privacy policy that names abuse-monitoring logging |
 | Pages changing under the reader | Previous page in the compile prompt, debounce, stability measured in the eval |
 
 ## Related issues
@@ -316,11 +414,27 @@ These are recommendations for the founder to accept or change.
 
 ## Sources
 
-Models and providers:
+Gemini and Vertex AI:
+
+- [Vertex AI generative AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) (Gemini 3.8 Flash intro and 2027 prices, 3.5 Flash-Lite, batch)
+- [Artificial Analysis: Gemini 3.8 Flash](https://artificialanalysis.ai/articles/gemini-3-8-flash), [Gemini 3.6 Flash and 3.5 Flash-Lite](https://artificialanalysis.ai/articles/gemini-3-6-flash-3-5-flash-lite-halving-time)
+- [Vertex AI model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
+- [Vertex AI zero data retention](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/vertex-ai-zero-data-retention) (training, caching, `cacheConfig`, abuse monitoring)
+- [Vertex AI structured output](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/control-generated-output)
+- [Firebase AI Logic](https://firebase.google.com/products/firebase-ai-logic.md.txt) (client SDKs), [AI Logic safety settings](https://firebase.google.com/docs/ai-logic/safety-settings?platform=android) (default off, built-in protections, SPII)
+- [Genkit: advanced telemetry configuration](https://genkit.dev/docs/js/observability/advanced-configuration/) (inputs and outputs logged by default)
+
+Qwen models and providers:
 
 - [Alibaba Cloud Model Studio: newly released models](https://www.alibabacloud.com/help/en/model-studio/newly-released-models) (Qwen4-Max 16 Nov 2026, Qwen4-35B-A3B 4 Dec 2026, Qwen3.8-Flash)
 - [Alibaba Cloud Model Studio: model prices](https://www.alibabacloud.com/help/en/model-studio/model-pricing)
 - [Alibaba Cloud Model Studio: data retention policy](https://www.alibabacloud.com/help/en/model-studio/data-retention-policy)
+- [Alibaba Cloud Model Studio: regions and deployment scopes](https://www.alibabacloud.com/help/en/model-studio/regions), [Qwen4-35B-A3B on Model Studio](https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b)
+- [Model Studio: security certifications and privacy](https://help.aliyun.com/en/model-studio/privacy-notice), [Model Studio FAQ](https://www.alibabacloud.com/help/en/model-studio/faq-about-alibaba-cloud-model-studio), [Model Studio guardrail add-on](https://www.alibabacloud.com/help/en/model-studio/content-security)
+- [Alibaba Cloud: Qwen Cloud launch](https://www.alibabacloud.com/blog/alibaba-cloud-launches-qwen-cloud-for-global-markets_603191), [Qwen Cloud: data during inference](https://docs.platform.qianwenai.com/developer-guides/security-compliance/zero-data-retention), [Qwen Cloud: content moderation](https://docs.platform.qianwenai.com/developer-guides/run-and-scale/safety), [Qwen Cloud: data security](https://docs.platform.qianwenai.com/developer-guides/security-compliance/data-security)
+- [Artificial Analysis: Qwen4 35B A3B providers](https://artificialanalysis.ai/models/qwen4-35b-a3b/providers)
+- [Spheron: FP8 and NVFP4 quantization of Qwen4-35B-A3B](https://www.spheron.network/research/qwen4-35b-a3b-quantization-mtp/)
+- [Standard Compute: Alibaba Cloud data handling summary](https://standardcompute.com/providers/alibaba) (verified 2026-09-02)
 - [Qwen on Wikipedia](https://en.wikipedia.org/wiki/Qwen) (release timeline to Sept 2026)
 - [DeepInfra: Qwen4-35B-A3B overview](https://deepinfra.com/blog/qwen4-model-overview) (architecture, `reasoning_effort`, sampling, price)
 - [The Decoder: Qwen4-35B-A3B release](https://the-decoder.com/alibabas-new-open-qwen-model-runs-tasks-for-0-55-roughly-6x-cheaper-than-its-predecessor/)
