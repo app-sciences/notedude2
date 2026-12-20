@@ -83,20 +83,24 @@ const HEADING_KEYS: Record<string, HeadingLevel | undefined> = {
 };
 
 /**
- * Apple Notes' list keys (`Shift+Cmd/Ctrl+7/8/9`), keyed by `KeyboardEvent.code` for the same
- * reason: `⇧⌘7` arrives as `"&"` in `e.key`.
+ * Checklist state keys (#263). The checklist itself is `Shift+Cmd/Ctrl+9` (see LIST_KEYS), so
+ * only the two state changes live here.
  */
 const TASK_KEYS: Record<string, TaskAction | undefined> = {
-  KeyL: "todo",
-  KeyT: "todo",
   KeyI: "progress",
   KeyD: "done",
 };
 
-const LIST_KEYS: Record<string, ListMarker | undefined> = {
-  Digit7: "bullet",
-  Digit8: "dash",
-  Digit9: "number",
+/**
+ * The list keys follow Google Docs (#316): `Shift+Cmd/Ctrl+7` numbered, `8` bulleted, `9`
+ * checklist. A dashed list has no Docs key, so it takes the dash key, `Minus`. Keyed by
+ * `KeyboardEvent.code`: `⇧⌘7` arrives as `"&"` in `e.key`, and `⇧-` as `"_"`.
+ */
+const LIST_KEYS: Record<string, ListMarker | "checklist" | undefined> = {
+  Digit7: "number",
+  Digit8: "bullet",
+  Minus: "dash",
+  Digit9: "checklist",
 };
 
 type AppState = "idle" | "editing" | "search" | "substitute";
@@ -294,9 +298,10 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["⌥⌘2",     "heading"],
     ["⌥⌘3",     "subheading"],
     ["⌥⌘0",     "body — removes heading or list"],
-    ["⇧⌘7",     "bulleted list"],
-    ["⇧⌘8",     "dashed list"],
-    ["⇧⌘9",     "numbered list"],
+    ["⇧⌘8",     "bulleted list"],
+    ["⇧⌘-",     "dashed list"],
+    ["⇧⌘7",     "numbered list"],
+    ["⇧⌘9",     "checklist ☐; again removes it"],
     ["⇥ / ⇧⇥",  "indent / outdent a list item"],
     ["⏎",       "continue the list; again on an empty item ends it"],
   ]],
@@ -325,7 +330,6 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["t → l",   "#tasks-longterm"],
     ["t → d",   "#tasks-done"],
     ["t → m",   "move note to a task list (incl. done)"],
-    ["⇧⌘L",     "while editing: make the line a checklist item ☐; again removes it (⇧⌘T too, where the browser allows)"],
     ["⇧⌘I",     "while editing: mark it ◐ in progress; again to untick"],
     ["⇧⌘D",     "while editing: mark it ☑ done; again to untick"],
   ], "http://todude.org"],
@@ -1749,7 +1753,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   });
 
   /**
-   * Markdown formatting shortcuts, following Apple Notes (#156, #157).
+   * Markdown formatting shortcuts, following Google Docs (#156, #157, #316).
    *
    * Bound on `e.code`, not `e.key`: `⇧⌘7` reports `"&"` on a US layout and something else
    * again elsewhere, so matching on the character would silently break the list shortcuts
@@ -1806,12 +1810,12 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         fileInputRef.current?.click();
         return true;
       }
-      // Checklists (#263): L is Apple Notes' own key. T is the same action where the browser
-      // lets the page have it (an installed app window does; a Chrome tab reserves it to
-      // reopen a closed tab, so there it never arrives — which is why L exists).
+      // Checklist states (#263).
       const task = TASK_KEYS[e.code];
       if (task) return commit(setTask(text, from, to, task));
       const marker = LIST_KEYS[e.code];
+      // `Shift+Cmd/Ctrl+9` (#316) is the checklist: the same action `L` was in #263.
+      if (marker === "checklist") return commit(setTask(text, from, to, "todo"));
       if (marker) return commit(toggleList(text, from, to, marker));
     }
 

@@ -23,23 +23,17 @@ async function composeNote(page: Page, content: string) {
 }
 
 test.describe("checklist shortcuts", () => {
-  test("⇧⌘L adds an unchecked box, and again removes the checklist", async ({ page }) => {
+  test("⇧⌘9 adds an unchecked box, and again removes the checklist", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("Meta+Shift+Digit9");
     await expect(editor(page)).toHaveValue("- [ ] milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("Meta+Shift+Digit9");
     await expect(editor(page)).toHaveValue("milk");
   });
 
   test("Ctrl works as well as Cmd", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Control+Shift+KeyL");
-    await expect(editor(page)).toHaveValue("- [ ] milk");
-  });
-
-  test("⇧⌘T is the same action where the browser lets the page have it", async ({ page }) => {
-    await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyT");
+    await page.keyboard.press("Control+Shift+Digit9");
     await expect(editor(page)).toHaveValue("- [ ] milk");
   });
 
@@ -87,7 +81,7 @@ test.describe("checklist shortcuts", () => {
 
   test("the caret stays after the text, so typing goes on where it left off", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("Meta+Shift+Digit9");
     await page.keyboard.type(" and eggs");
     await expect(editor(page)).toHaveValue("- [ ] milk and eggs");
   });

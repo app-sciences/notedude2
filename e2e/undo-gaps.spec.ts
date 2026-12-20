@@ -94,7 +94,7 @@ test.describe("in the /test harness", () => {
     await openEditor(page);
     await editor(page).press("ControlOrMeta+End");
     await page.keyboard.type(" typed");
-    await page.keyboard.press("ControlOrMeta+Shift+8");
+    await page.keyboard.press("ControlOrMeta+Shift+Minus");
     await expect(editor(page)).toHaveValue("ALPHA bravo CHARLIE\n- TAIL sentinel typed");
     await undoKey(page);
     await expect(editor(page)).toHaveValue(NOTE + " typed");
