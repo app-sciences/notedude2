@@ -1,6 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 const useEmulator = process.env.FIREBASE_ROUNDTRIP === "true";
+// A build with a fake GA4 measurement ID, for e2e/analytics-on.spec.ts (#324).
+const analyticsOn = process.env.ANALYTICS_ON === "true";
 const isCI = !!process.env.CI;
 
 // CI runs the suite against the **production static export**, not `next dev`.
@@ -22,14 +24,23 @@ export default defineConfig({
   workers: useEmulator ? 1 : undefined,
   globalSetup: useEmulator ? "./e2e/emulator-setup.ts" : undefined,
   use: {
-    baseURL: useEmulator ? "http://localhost:3001" : "http://localhost:3000",
+    baseURL: analyticsOn ? "http://localhost:3002" : useEmulator ? "http://localhost:3001" : "http://localhost:3000",
     headless: process.env.HEADED !== "1",
     // next-pwa is disabled in development but active in a production build, so the export
     // ships a service worker. Nothing here tests offline behaviour, and a worker caching
     // between tests would only add nondeterminism.
     serviceWorkers: "block",
   },
-  webServer: useEmulator
+  webServer: analyticsOn
+    ? {
+        // Always a production export: the ID is inlined at build time.
+        command: "npm run build && npx serve out -l 3002",
+        port: 3002,
+        reuseExistingServer: false,
+        timeout: 300_000,
+        env: { NEXT_PUBLIC_GA_MEASUREMENT_ID: "G-E2ETEST1" },
+      }
+    : useEmulator
     ? isCI
       ? {
           // CI serves an emulator-mode production export, for the reason given above: dev
@@ -61,12 +72,14 @@ export default defineConfig({
           port: 3000,
           reuseExistingServer: true,
         },
-  projects: useEmulator
+  projects: analyticsOn
+    ? [{ name: "analytics-on", testMatch: ["**/analytics-on.spec.ts"], use: { browserName: "chromium" } }]
+    : useEmulator
     ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts"], use: { browserName: "chromium" } }]
     : [
         {
           name: "chromium",
-          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts"],
+          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/analytics-on.spec.ts"],
           use: { browserName: "chromium" },
         },
       ],
