@@ -289,6 +289,7 @@ Topics adds collections under the user; the note schema does not change.
 - The search box keeps its query when the list changes, so switching lists re-runs the query in the other mode. That covers the spec's "one shortcut re-runs the current query in the other mode" without another key.
 - The phone command keypad gets `N` and `T` keys.
 - `reservedShortcuts.test.ts` and the help overlay list both keys before any code lands.
+- **Open (#343):** the founder may rethink the task-list shortcuts (2026-12-20). If the task chords move off bare `t`, for example alongside #307's new list names, the switch becomes plain `N` and `T`.
 
 **List rows:** topic title, the first summary sentence, number of source notes, a "new" badge for topics that just appeared, and the last rebuild time in the row's detail. The task chords still work in Topics mode and, by the consistency rule, narrow the list to topics whose sources carry that task tag.
 
@@ -390,6 +391,7 @@ These are recommendations for the founder to accept or change.
 | Name for the long running note | Product naming, not architecture. Left open. |
 | *(new)* Opt-in? | Yes: nothing is sent to a model until the user turns Topics on. |
 | *(new)* Before or after billing? | #173 makes everything free at launch. If Topics ships first, everyone gets live rebuilds under the per-user budget; the weekly tier waits for billing. |
+| *(new)* Keys to switch lists? | `Shift+N` / `Shift+T` for now, because bare `t` starts the task chords. Plain `N` / `T` if the task shortcuts move (#343). |
 | *(new)* Archived notes in topics? | Kept as passages but not compiled, so unarchiving restores them without a model call. |
 
 ## Risks
@@ -410,6 +412,7 @@ These are recommendations for the founder to accept or change.
 
 - #341: tracking issue for this proposal.
 - #340: read "Topics" as a task's other tags before this spec existed. Its tasks view (summaries, age on the list) is still useful on its own and could be renamed "Tasks view". Its `listedAt` field feeds the Open tasks section here.
+- #343: task-list shortcuts (decides plain `N` / `T` vs `Shift+N` / `Shift+T`).
 - #173 billing, #330 privacy policy, #222 Sentry, #312 command palette, #307 task list names, #313 Notion integration.
 
 ## Sources

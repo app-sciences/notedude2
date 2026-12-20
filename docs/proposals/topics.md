@@ -53,7 +53,7 @@ Topic page layout:
 2. Sections with headings and lists below it
 3. Each line links to its source passage; one keystroke jumps to that spot in the original note
 
-> **Note (2026-12-20):** the founder asked for N and T as the switch keys. Bare `t` already starts the task-list chords, so the architecture proposes `Shift+N` (Notes) and `Shift+T` (Topics). See [Topics mode in the web app](topics-architecture.md#topics-mode-in-the-web-app).
+> **Note (2026-12-20):** the founder asked for N and T as the switch keys. Bare `t` already starts the task-list chords, so the architecture proposes `Shift+N` (Notes) and `Shift+T` (Topics). If the task shortcuts are rethought and move off `t`, the switch becomes plain N and T (#343). See [Topics mode in the web app](topics-architecture.md#topics-mode-in-the-web-app).
 
 **Consistency rule:** the same shortcuts, search box and behavior work in both modes. Search always covers whatever the list is showing; there are no special cases.
 
