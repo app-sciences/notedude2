@@ -90,8 +90,10 @@ test("the owner's attachments are drawn and opened from blob: URLs read through 
   await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
   await expect(pane(page).locator("img")).toHaveAttribute("src", /^blob:/, { timeout: 10000 });
+  await expect(pane(page).getByTestId("attachment-chip")).toContainText("plan.pdf");
+  // Opens the picture, not the PDF: headless Chromium has no PDF viewer, so a PDF tab downloads.
   const popup = page.waitForEvent("popup");
-  await pane(page).getByTestId("attachment-chip").click();
+  await pane(page).locator("img").click();
   const tab = await popup;
   await tab.waitForURL(/^blob:/);
 });

@@ -162,10 +162,11 @@ test.describe("Rendering and opening", () => {
 
   // #346: the file is read as the signed-in user and shown from a blob: URL made in the page.
   // Such a URL opens nothing anywhere else, unlike a storage download URL with a token in it.
+  // The picture, not the PDF: headless Chromium has no PDF viewer, so a PDF tab downloads.
   test("an attachment opens from a blob: URL, never a shareable link", async ({ page }) => {
     await withAttachments(page);
     const popup = page.waitForEvent("popup");
-    await pane(page).getByTestId("attachment-chip").click();
+    await pane(page).locator("img").click();
     const tab = await popup;
     await tab.waitForURL(/^blob:/);
   });
