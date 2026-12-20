@@ -1293,6 +1293,12 @@ Notes live at `users/{userId}/notes/{noteId}`.
 - **Tag-only content changes** — archive/unarchive (`Shift+Y`, `z`) and task-move (`t` → `m`) — go through `setNoteContent(uid, noteId, content)`, a field-level `updateDoc` of `content` + `updatedAt`. The caller owns the tag arithmetic; the helper writes exactly the content it is handed and nothing else. The predecessor `archiveNote()` appended `#archived` itself while its only caller had already appended it, so Firestore received `#archived` twice — invisible to the UI suite, which reads local state. See #118.
 - **Discarding an emptied note deletes its document** (`deleteNote`, a `deleteDoc`), the same write as `dd`. It used to be local-only, so the next snapshot or a reload brought the note back as "No Text Entered" on every device (#184). A note still `isNew` was never written (#77), so its discard issues no write. Undoing a discard re-creates the document from the snapshot (`saveNote`), and redoing it deletes the document again, so both hold on every device. The delete is tracked like any write, so a rejected one is reported rather than silently leaving the two sides disagreeing (#76).
 - **Snapshots read pending timestamps as estimates.** `subscribeToNotes` reads each doc with `serverTimestamps: "estimate"`. A write still awaiting server ack carries `serverTimestamp()` as `null`, which would read as `updatedAt = 0` and sink the note to the bottom of every `updatedAt`-sorted list (search) until the ack landed, then jump it back to the top — e.g. `Shift+Y` in a filtered list made the note vanish and reappear. Covered by the emulator round-trip suite, since local-state tests never see it. See #192.
+- **A pending estimate never moves a note backwards (#122).** Firestore's estimate has
+  whole-second precision: a note archived at 12:00:00.988 reads back as 12:00:00.000 until the
+  server acks it. Another note acked at 12:00:00.162 then briefly sorted above it, so the
+  archived section flickered for one snapshot. While a snapshot's copy of a note has pending
+  writes, the note keeps the later of its local and estimated `updatedAt`; once acked, the
+  server's timestamp is used as is.
 
 ### Save reliability — no silent loss (#76, #198)
 Every Firestore write used to be fire-and-forget (`.catch(console.error)`), and the list row
