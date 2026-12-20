@@ -11,6 +11,8 @@ export interface PadKey {
 
 export interface CommandKeypadProps {
   onKey: (key: PadKey) => void;
+  /** Topics builds (#345): add the list switch, page cursor and Topics on/off keys. */
+  topicsKeys?: boolean;
 }
 
 interface PadButton extends PadKey {
@@ -54,6 +56,15 @@ const ROWS: PadButton[][] = [
   ],
 ];
 
+/** Topics mode (#345; spec: Topics mode, Phone). All shifted, like their keyboard bindings. */
+const TOPICS_ROW: PadButton[] = [
+  { key: "N", shift: true, aria: "notes list" },
+  { key: "T", shift: true, aria: "topics list" },
+  { key: "J", shift: true, aria: "next source" },
+  { key: "K", shift: true, aria: "previous source" },
+  { key: "O", shift: true, aria: "topics on or off" },
+];
+
 /**
  * The phone's stand-in for a keyboard in idle state (#108): a pad of command keys that sends
  * the same key events a hardware keyboard would, so nothing about a command is reimplemented.
@@ -61,8 +72,9 @@ const ROWS: PadButton[][] = [
  * Buttons take no focus (`preventDefault` on mouse/pointer down), so tapping one never raises
  * the native keyboard and never moves focus off the app.
  */
-export function CommandKeypad({ onKey }: CommandKeypadProps) {
+export function CommandKeypad({ onKey, topicsKeys = false }: CommandKeypadProps) {
   const { c, t } = useTheme();
+  const rows = topicsKeys ? [...ROWS, TOPICS_ROW] : ROWS;
   return (
     <div
       data-testid="command-keypad"
@@ -75,7 +87,7 @@ export function CommandKeypad({ onKey }: CommandKeypadProps) {
         borderTop: `1px solid ${c.border.seam}`,
       }}
     >
-      {ROWS.map((row, r) => (
+      {rows.map((row, r) => (
         <div key={r} style={{ display: "flex", gap: t.space.xs }}>
           {row.map((k) => (
             <button

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTheme, type Theme } from "./theme";
-import { parseInline, parseNote, type Inline } from "./markdown";
+import { lineSpan, parseInline, parseNoteLines, type Block, type Inline } from "./markdown";
 import type { AttachmentRef } from "./attachments";
 
 export interface NoteContentProps {
@@ -46,6 +46,11 @@ export interface NoteTextProps {
    * shows as a plain chip.
    */
   renderAttachment?: (attachment: AttachmentRef) => React.ReactNode;
+  /**
+   * A passage to mark, as character offsets into `content` (#345: a Topics source). The read
+   * view marks every block the passage touches; the raw view marks the exact characters.
+   */
+  highlight?: { start: number; end: number } | null;
 }
 
 const HEADING_STYLE = {
@@ -131,6 +136,12 @@ function renderInline(
   });
 }
 
+/** One line of inline Markdown, drawn exactly as note text draws it (#345: topic page lines). */
+export function InlineText({ text, premium = false }: { text: string; premium?: boolean }) {
+  const theme = useTheme();
+  return <>{renderInline(parseInline(text, { premium }), theme)}</>;
+}
+
 /**
  * Read-only note text: Markdown rendered, newlines preserved, bare URLs turned into links.
  *
@@ -138,22 +149,34 @@ function renderInline(
  * size and a list item needs a hanging indent. Blank lines therefore have to carry an explicit
  * height or they would collapse and the note would lose its spacing on entering view mode.
  */
-export function NoteText({ content, premium = false, source = false, renderAttachment }: NoteTextProps) {
+export function NoteText({ content, premium = false, source = false, renderAttachment, highlight = null }: NoteTextProps) {
   const theme = useTheme();
   const { t, c } = theme;
   const blankHeight = `${t.lineHeights.normal}em`;
   const inline = (text: string) => renderInline(parseInline(text, { premium }), theme, renderAttachment);
+  const mark: React.CSSProperties = { background: c.bg.passage, borderRadius: t.radii.sm, color: "inherit" };
 
   if (source) {
     // The exact characters, nothing interpreted — for reading or copying the Markdown.
+    const from = highlight ? Math.max(0, Math.min(content.length, highlight.start)) : 0;
+    const to = highlight ? Math.max(from, Math.min(content.length, highlight.end)) : 0;
     return (
       <div data-testid="note-source" style={{ whiteSpace: "pre-wrap", minHeight: "100%" }}>
-        {content}
+        {highlight && to > from ? (
+          <>
+            {content.slice(0, from)}
+            <mark data-testid="passage-highlight" style={mark}>{content.slice(from, to)}</mark>
+            {content.slice(to)}
+          </>
+        ) : (
+          content
+        )}
       </div>
     );
   }
 
-  const blocks = parseNote(content, { premium });
+  const { blocks, lines } = parseNoteLines(content, { premium });
+  const marked = highlight ? lineSpan(content, highlight.start, highlight.end) : null;
 
   return (
     // `pre-wrap` on the container is redundant for the blocks below, which each set their
@@ -161,180 +184,190 @@ export function NoteText({ content, premium = false, source = false, renderAttac
     // the editor's, which is the invariant #91 pins down.
     <div style={{ whiteSpace: "pre-wrap", minHeight: "100%" }}>
       {blocks.map((block, i) => {
-        // Block furniture gets air above it, but never at the very top of the pane — the first
-        // line has to keep landing where the editor's first line does (#91).
-        const gap = i === 0 ? 0 : t.space.md;
-
-        switch (block.kind) {
-          case "heading": {
-            const { size, weight } = HEADING_STYLE[block.level];
-            return (
-              <div
-                key={i}
-                data-testid="md-heading"
-                data-level={block.level}
-                style={{
-                  fontSize: t.fontSizes[size],
-                  fontWeight: t.fontWeights[weight],
-                  marginTop: gap,
-                  whiteSpace: "pre-wrap",
-                }}
-              >
-                {inline(block.text)}
-              </div>
-            );
-          }
-
-          case "list": {
-            const glyph = block.task
-              ? TASK_GLYPH[block.task]
-              : block.marker === "number"
-                ? `${block.ordinal}.`
-                : MARKER_GLYPH[block.marker];
-            const done = block.task === "done";
-            return (
-              <div
-                key={i}
-                data-testid="md-list-item"
-                data-marker={block.marker}
-                data-indent={block.indent}
-                data-task={block.task}
-                style={{
-                  display: "flex",
-                  marginLeft: `${block.indent}ch`,
-                  minHeight: blankHeight,
-                  opacity: done ? t.opacities.dim : undefined,
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{ flexShrink: 0, minWidth: `${glyph.length + 1}ch` }}
-                >
-                  {glyph}
-                </span>
-                {/* `minWidth: 0` lets a long item wrap inside the flex row instead of
-                    overflowing it, which is what produces the hanging indent. */}
-                <span
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    minWidth: 0,
-                    textDecoration: done ? "line-through" : undefined,
-                  }}
-                >
-                  {inline(block.text)}
-                </span>
-              </div>
-            );
-          }
-
-          case "code":
-            // Verbatim: no inline parse, no links — a fence is where you put text that must
-            // not be interpreted.
-            return (
-              <pre
-                key={i}
-                data-testid="md-code-block"
-                data-lang={block.lang || undefined}
-                style={{
-                  margin: 0,
-                  marginTop: gap,
-                  background: c.bg.code,
-                  borderRadius: t.radii.sm,
-                  padding: `${t.space.xs}px ${t.space.md}px`,
-                  fontFamily: "inherit",
-                  whiteSpace: "pre",
-                  overflowX: "auto",
-                  minHeight: blankHeight,
-                }}
-              >
-                {block.lines.join("\n")}
-              </pre>
-            );
-
-          case "quote":
-            return (
-              <div
-                key={i}
-                data-testid="md-quote"
-                style={{
-                  borderLeft: `2px solid ${c.border.default}`,
-                  paddingLeft: "1ch",
-                  color: c.fg.muted,
-                  minHeight: blankHeight,
-                  whiteSpace: "pre-wrap",
-                }}
-              >
-                {inline(block.text)}
-              </div>
-            );
-
-          case "rule":
-            // Takes one line's height, so a note's vertical rhythm matches its source.
-            return (
-              <div
-                key={i}
-                data-testid="md-rule"
-                role="separator"
-                style={{ height: blankHeight, display: "flex", alignItems: "center" }}
-              >
-                <div style={{ flex: 1, borderTop: `1px solid ${c.border.default}` }} />
-              </div>
-            );
-
-          case "table":
-            return (
-              <div key={i} style={{ overflowX: "auto", marginTop: gap }}>
-                <table
-                  data-testid="md-table"
-                  style={{ borderCollapse: "collapse", whiteSpace: "pre-wrap" }}
-                >
-                  <thead>
-                    <tr>
-                      {block.header.map((cell, j) => (
-                        <th
-                          key={j}
-                          style={{
-                            textAlign: block.align[j] ?? "left",
-                            fontWeight: t.fontWeights.bold,
-                            borderBottom: `1px solid ${c.border.default}`,
-                            padding: "0 1ch",
-                          }}
-                        >
-                          {inline(cell)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {block.rows.map((row, r) => (
-                      <tr key={r}>
-                        {row.map((cell, j) => (
-                          <td
-                            key={j}
-                            style={{
-                              textAlign: block.align[j] ?? "left",
-                              borderBottom: `1px solid ${c.border.subtle}`,
-                              padding: "0 1ch",
-                            }}
-                          >
-                            {inline(cell)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-
-          case "text":
-            return (
-              <div key={i} style={{ whiteSpace: "pre-wrap", minHeight: blankHeight }}>
-                {inline(block.text)}
-              </div>
-            );
-        }
+        const drawn = renderBlock(block, i);
+        if (!marked || lines[i][1] < marked[0] || lines[i][0] > marked[1]) return drawn;
+        return (
+          <div key={i} data-testid="passage-highlight" style={mark}>
+            {drawn}
+          </div>
+        );
       })}
     </div>
   );
+
+  function renderBlock(block: Block, i: number): React.ReactNode {
+    // Block furniture gets air above it, but never at the very top of the pane — the first
+    // line has to keep landing where the editor's first line does (#91).
+    const gap = i === 0 ? 0 : t.space.md;
+
+    switch (block.kind) {
+      case "heading": {
+        const { size, weight } = HEADING_STYLE[block.level];
+        return (
+          <div
+            key={i}
+            data-testid="md-heading"
+            data-level={block.level}
+            style={{
+              fontSize: t.fontSizes[size],
+              fontWeight: t.fontWeights[weight],
+              marginTop: gap,
+              whiteSpace: "pre-wrap",
+            }}
+          >
+            {inline(block.text)}
+          </div>
+        );
+      }
+
+      case "list": {
+        const glyph = block.task
+          ? TASK_GLYPH[block.task]
+          : block.marker === "number"
+            ? `${block.ordinal}.`
+            : MARKER_GLYPH[block.marker];
+        const done = block.task === "done";
+        return (
+          <div
+            key={i}
+            data-testid="md-list-item"
+            data-marker={block.marker}
+            data-indent={block.indent}
+            data-task={block.task}
+            style={{
+              display: "flex",
+              marginLeft: `${block.indent}ch`,
+              minHeight: blankHeight,
+              opacity: done ? t.opacities.dim : undefined,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{ flexShrink: 0, minWidth: `${glyph.length + 1}ch` }}
+            >
+              {glyph}
+            </span>
+            {/* `minWidth: 0` lets a long item wrap inside the flex row instead of
+                overflowing it, which is what produces the hanging indent. */}
+            <span
+              style={{
+                whiteSpace: "pre-wrap",
+                minWidth: 0,
+                textDecoration: done ? "line-through" : undefined,
+              }}
+            >
+              {inline(block.text)}
+            </span>
+          </div>
+        );
+      }
+
+      case "code":
+        // Verbatim: no inline parse, no links — a fence is where you put text that must
+        // not be interpreted.
+        return (
+          <pre
+            key={i}
+            data-testid="md-code-block"
+            data-lang={block.lang || undefined}
+            style={{
+              margin: 0,
+              marginTop: gap,
+              background: c.bg.code,
+              borderRadius: t.radii.sm,
+              padding: `${t.space.xs}px ${t.space.md}px`,
+              fontFamily: "inherit",
+              whiteSpace: "pre",
+              overflowX: "auto",
+              minHeight: blankHeight,
+            }}
+          >
+            {block.lines.join("\n")}
+          </pre>
+        );
+
+      case "quote":
+        return (
+          <div
+            key={i}
+            data-testid="md-quote"
+            style={{
+              borderLeft: `2px solid ${c.border.default}`,
+              paddingLeft: "1ch",
+              color: c.fg.muted,
+              minHeight: blankHeight,
+              whiteSpace: "pre-wrap",
+            }}
+          >
+            {inline(block.text)}
+          </div>
+        );
+
+      case "rule":
+        // Takes one line's height, so a note's vertical rhythm matches its source.
+        return (
+          <div
+            key={i}
+            data-testid="md-rule"
+            role="separator"
+            style={{ height: blankHeight, display: "flex", alignItems: "center" }}
+          >
+            <div style={{ flex: 1, borderTop: `1px solid ${c.border.default}` }} />
+          </div>
+        );
+
+      case "table":
+        return (
+          <div key={i} style={{ overflowX: "auto", marginTop: gap }}>
+            <table
+              data-testid="md-table"
+              style={{ borderCollapse: "collapse", whiteSpace: "pre-wrap" }}
+            >
+              <thead>
+                <tr>
+                  {block.header.map((cell, j) => (
+                    <th
+                      key={j}
+                      style={{
+                        textAlign: block.align[j] ?? "left",
+                        fontWeight: t.fontWeights.bold,
+                        borderBottom: `1px solid ${c.border.default}`,
+                        padding: "0 1ch",
+                      }}
+                    >
+                      {inline(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {block.rows.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((cell, j) => (
+                      <td
+                        key={j}
+                        style={{
+                          textAlign: block.align[j] ?? "left",
+                          borderBottom: `1px solid ${c.border.subtle}`,
+                          padding: "0 1ch",
+                        }}
+                      >
+                        {inline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+
+      case "text":
+        return (
+          <div key={i} style={{ whiteSpace: "pre-wrap", minHeight: blankHeight }}>
+            {inline(block.text)}
+          </div>
+        );
+    }
+  }
 }

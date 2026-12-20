@@ -4,8 +4,16 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, noteMatchesQuery, type Note } from "../lib/noteList";
 import {
   resolveKey, nextMode, PREFIX_COMMANDS, ESC_DOUBLE_MS, PREFIX_TIMEOUT_MS,
-  type Command, type KeyState, type Mode, type Overlay, type Prefix,
+  type Command, type KeyState, type Mode, type Overlay, type Prefix, type TopicsKeys,
 } from "../lib/keymap";
+import {
+  frozenTopicOrder, isNewTopic, isOutOfDate, locatePassage, pageLines, sourceCount, sourceStops, summaryLine,
+  topicMatch, topicsModeLine, updatingTopicIds, type SourceStop, type Topic, type TopicsState,
+} from "../lib/topics";
+import {
+  TOPICS_BUILD, readPassageAnchor, readTopicsSeen, requestTopicsBuild, setTopicsEnabled, subscribeTopics,
+  subscribeTopicsEnabled, subscribeTopicsQueue, subscribeTopicsState, writeTopicsSeen,
+} from "../lib/topicsData";
 import { emptyHistory, step, visit, type NavHistory } from "../lib/navHistory";
 import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned, setNoteContent, accountHasNotes, createWelcomeNoteIfAbsent, WELCOME_NOTE_ID, type NoteData } from "../lib/notes";
 import { takePendingShare } from "../lib/share";
@@ -61,6 +69,13 @@ import {
   DeleteConfirmDialog,
   getNoteTitle,
   ThemeProvider,
+  TopicList,
+  TopicPageView,
+  TopicsOffPanel,
+  TopicsEmptyPanel,
+  TopicsOffConfirmDialog,
+  type TopicRow,
+  type TopicPageLine,
   toggleHeading,
   toggleList,
   setTask,
@@ -318,6 +333,15 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
   ]],
 ];
 
+/** Shown only in Topics builds, for a signed-in account (#345; spec: Topics mode). */
+const TOPICS_SHORTCUTS: ShortcutSection = ["topics", [
+  ["Shift+T", "show the Topics list"],
+  ["Shift+N", "show the Notes list"],
+  ["Shift+J / Shift+K", "next / previous source on a topic page"],
+  ["o",       "open that source in its note, passage highlighted"],
+  ["Shift+O", "turn Topics on; when it is on, asks to turn it off"],
+]];
+
 const DEMO_STORAGE_KEY = "notedude_demo_notes";
 const DEMO_WELCOME: Note = {
   id: "demo-welcome",
@@ -449,6 +473,32 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   // A one-line, non-modal message for the Mode Line, e.g. after archiving by typing (#75).
   const [notice, setNotice] = useState("");
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // --- Topics mode (#345; spec: Topics mode) ------------------------------------------
+  // Only in builds with NEXT_PUBLIC_TOPICS, for a signed-in account. Off, none of this state
+  // ever changes and no Topics document is read.
+  const topicsAvailable = TOPICS_BUILD && !!uid && !demo;
+  const [listMode, setListMode] = useState<"notes" | "topics">("notes");
+  const inTopics = topicsAvailable && listMode === "topics";
+  // Subscriptions start the first time the Topics list opens, not at load.
+  const [topicsOpened, setTopicsOpened] = useState(false);
+  // null until the settings document has been read.
+  const [topicsEnabled, setTopicsEnabledState] = useState<boolean | null>(null);
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [topicQueue, setTopicQueue] = useState<string[]>([]);
+  const [topicsState, setTopicsState] = useState<TopicsState>({ buildStatus: "idle", lastBuiltAt: null });
+  // The list order while the Topics list shows: rows never move under the user.
+  const [topicOrderIds, setTopicOrderIds] = useState<string[] | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  // Index into the selected page's source stops (Shift+J / Shift+K).
+  const [topicCursor, setTopicCursor] = useState(0);
+  // When the user last left the Topics list, read as the list opens: what "new" means.
+  const [topicsSeen, setTopicsSeen] = useState<number | null>(null);
+  const [showTopicsOffConfirm, setShowTopicsOffConfirm] = useState(false);
+  // The source passage opened from a topic page, marked in the note until it is left.
+  const [passageHighlight, setPassageHighlight] = useState<{ noteId: string; start: number; end: number } | null>(null);
+  const jumpTokenRef = useRef(0);
+  const buildRequestedRef = useRef(false);
   useEffect(() => {
     // Dark mode is the default; only switch to light if the user explicitly chose it.
     if (localStorage.getItem("theme") === "light") setDarkMode(false);
@@ -1655,6 +1705,173 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     }
   }, [appState, displayed, displayedArchived, selectedId]);
 
+  // --- Topics mode: data and derived views (#345) ----------------------------------------
+  useEffect(() => {
+    if (!topicsAvailable || !topicsOpened || !uid) return;
+    return subscribeTopicsEnabled(uid, setTopicsEnabledState, (e) => console.warn("Topics settings unavailable", (e as { code?: string }).code));
+  }, [topicsAvailable, topicsOpened, uid]);
+
+  useEffect(() => {
+    if (!topicsAvailable || !uid || topicsEnabled !== true) {
+      setTopics((prev) => (prev.length ? [] : prev));
+      setTopicQueue((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    const onError = (e: Error) => console.warn("Topics data unavailable", (e as { code?: string }).code);
+    const stops = [
+      subscribeTopics(uid, setTopics, onError),
+      subscribeTopicsQueue(uid, setTopicQueue, onError),
+      subscribeTopicsState(uid, setTopicsState, onError),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [topicsAvailable, uid, topicsEnabled]);
+
+  // The order is fixed while the list shows and worked out again each time it opens.
+  useEffect(() => {
+    if (!inTopics) { setTopicOrderIds(null); return; }
+    setTopicOrderIds((prev) => frozenTopicOrder(prev, topics));
+  }, [inTopics, topics]);
+
+  const noteById = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes]);
+  const visibleTopics = useMemo(() => {
+    if (!inTopics || !topicOrderIds) return [] as Array<{ topic: Topic; matched: string[] }>;
+    const byId = new Map(topics.map((t) => [t.id, t]));
+    const out: Array<{ topic: Topic; matched: string[] }> = [];
+    for (const id of topicOrderIds) {
+      const topic = byId.get(id);
+      if (!topic) continue;
+      const m = topicMatch(topic, activeQuery, (noteId) => noteById.get(noteId)?.content);
+      if (m.matches) out.push({ topic, matched: m.matchedNoteIds });
+    }
+    return out;
+  }, [inTopics, topicOrderIds, topics, activeQuery, noteById]);
+  const visibleTopicKey = visibleTopics.map((r) => r.topic.id).join("\n");
+
+  const selectTopic = useCallback((id: string | null) => {
+    setSelectedTopicId(id);
+    setTopicCursor(0);
+  }, []);
+
+  // Like the note list: a selection the list no longer shows moves to the first row.
+  useEffect(() => {
+    // Until the order is worked out for this visit there is no list to compare against, and
+    // dropping the selection then would lose the topic and cursor the user left.
+    if (!inTopics || topicOrderIds === null) return;
+    if (visibleTopics.length === 0) { if (selectedTopicId !== null) selectTopic(null); return; }
+    if (!visibleTopics.some((r) => r.topic.id === selectedTopicId)) selectTopic(visibleTopics[0].topic.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inTopics, topicOrderIds === null, visibleTopicKey, selectedTopicId, selectTopic]);
+
+  const selectedTopic = visibleTopics.find((r) => r.topic.id === selectedTopicId)?.topic ?? null;
+  const topicStops: SourceStop[] = useMemo(
+    () => (selectedTopic ? sourceStops(selectedTopic, (id) => noteById.has(id)) : []),
+    [selectedTopic, noteById],
+  );
+  const cursorStop = topicStops.length ? Math.min(topicCursor, topicStops.length - 1) : null;
+  const updatingIds = useMemo(() => updatingTopicIds(topics, topicQueue), [topics, topicQueue]);
+  const topicsHint = inTopics && topicsEnabled ? topicsModeLine(topics, topicQueue) : "";
+
+  const topicRows: TopicRow[] = visibleTopics.map(({ topic, matched }) => ({
+    id: topic.id,
+    title: topic.title,
+    summary: summaryLine(topic),
+    noteCount: sourceCount(topic),
+    isNew: isNewTopic(topic, topicsSeen),
+    updating: updatingIds.has(topic.id),
+    outOfDate: isOutOfDate(topic, topicsState),
+    matchedIn: matched.map((id) => noteById.get(id)).filter((n): n is Note => !!n).map((n) => getNoteTitle(n)),
+  }));
+
+  const topicPage = (() => {
+    if (!selectedTopic?.page) return null;
+    const chips = new Map<number, Array<{ label: string; stop: number }>>();
+    topicStops.forEach((stop, i) => {
+      const note = noteById.get(stop.noteId);
+      if (!note) return;
+      const list = chips.get(stop.line) ?? [];
+      list.push({ label: getNoteTitle(note), stop: i });
+      chips.set(stop.line, list);
+    });
+    let line = 0;
+    const toLine = (l: ReturnType<typeof pageLines>[number]): TopicPageLine => ({ text: l.text, kind: l.kind, chips: chips.get(line++) ?? [] });
+    return {
+      summary: selectedTopic.page.summary.map(toLine),
+      sections: selectedTopic.page.sections.map((s) => ({ heading: s.heading, lines: s.lines.map(toLine) })),
+    };
+  })();
+
+  // Opening the list while notes wait asks the worker to build now, once per visit. Best
+  // effort: the queued build runs anyway, so a failure is not shown.
+  useEffect(() => {
+    if (!inTopics) { buildRequestedRef.current = false; return; }
+    if (topicsEnabled !== true || topicQueue.length === 0 || buildRequestedRef.current) return;
+    buildRequestedRef.current = true;
+    requestTopicsBuild().catch(() => { /* the queued build still runs */ });
+  }, [inTopics, topicsEnabled, topicQueue.length]);
+
+  // A highlighted passage belongs to the visit that opened it.
+  useEffect(() => {
+    if (passageHighlight && (passageHighlight.noteId !== selectedId || appState === "editing")) setPassageHighlight(null);
+  }, [passageHighlight, selectedId, appState]);
+  useEffect(() => {
+    if (!passageHighlight) return;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector('[data-testid="content-pane"] [data-testid="passage-highlight"]')?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [passageHighlight]);
+
+  const switchList = (mode: "notes" | "topics") => {
+    if (!topicsAvailable || mode === listMode || !uid) return;
+    setPassageHighlight(null);
+    if (mode === "topics") {
+      setTopicsOpened(true);
+      setTopicsSeen(readTopicsSeen(uid));
+    } else {
+      writeTopicsSeen(uid, Date.now());
+    }
+    setListMode(mode);
+  };
+
+  const toggleTopics = () => {
+    if (!uid || topicsEnabled === null) return;
+    if (topicsEnabled) { setShowTopicsOffConfirm(true); return; }
+    setTopicsEnabled(uid, true).catch(() => showNotice("couldn't turn Topics on"));
+  };
+
+  const confirmTopicsOff = () => {
+    setShowTopicsOffConfirm(false);
+    if (uid) setTopicsEnabled(uid, false).catch(() => showNotice("couldn't turn Topics off"));
+  };
+
+  /** Opens a topic page's source in Notes, with the passage marked if it can still be found. */
+  const openSourceStop = (index: number) => {
+    const stop = topicStops[index];
+    const note = stop ? noteById.get(stop.noteId) : undefined;
+    if (!stop || !note || !uid) return;
+    const token = ++jumpTokenRef.current;
+    setTopicCursor(index);
+    let filter = activeFilter;
+    if (filter && !noteMatchesQuery(note.content, filter)) {
+      // As with history: a target the filter hides would be yanked straight back off.
+      filter = "";
+      showNotice("filter cleared");
+    }
+    switchList("notes");
+    setActiveFilter(filter);
+    setFilterQuery(filter);
+    setSelectedId(note.id);
+    setMobileView("content");
+    const mark = (anchor: Parameters<typeof locatePassage>[2]) => {
+      if (jumpTokenRef.current !== token) return;
+      const content = notesRef.current.find((n) => n.id === note.id)?.content ?? "";
+      const found = locatePassage(content, stop, anchor);
+      if (found) setPassageHighlight({ noteId: note.id, ...found });
+      else showNotice("This passage changed since the last rebuild.");
+    };
+    readPassageAnchor(uid, stop.passageId).then(mark, () => mark(null));
+  };
+
   // Auto-focus app on mount
   useEffect(() => {
     appRef.current?.focus();
@@ -1675,7 +1892,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     if (listPaneRef.current) ro.observe(listPaneRef.current);
     update();
     return () => ro.disconnect();
-  }, [selectedNote]);
+    // The list pane is a different element in Topics mode (#345), so switching re-observes.
+  }, [selectedNote, inTopics]);
 
   // Focus management
   useEffect(() => {
@@ -1781,7 +1999,9 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
       // What the key means is decided by the pure state machine in src/lib/keymap.ts (spec:
       // Application States, State Transitions, Keyboard Shortcuts). This function only runs it.
       const overlay: Overlay = showHelp ? "help" : deleteCandidate ? "deleteConfirm"
+        : showTopicsOffConfirm ? "topicsOff"
         : showTaskMove ? "taskMove" : showAttachments ? "attachments" : null;
+      const topicsKeys: TopicsKeys = topicsAvailable ? listMode : "off";
       const keyState: KeyState = {
         mode: appState,
         overlay,
@@ -1796,6 +2016,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           highlighted: editorTagIndex >= 0,
         },
         editorHasHistory: editorHasHistoryRef.current,
+        topics: topicsKeys,
       };
       const cmd = resolveKey(keyState, {
         key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
@@ -1827,6 +2048,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         }
         case "cancelDelete": e.preventDefault(); setDeleteCandidate(null); return;
         case "confirmDelete": e.preventDefault(); confirmDelete(); return;
+        case "cancelTopicsOff": e.preventDefault(); setShowTopicsOffConfirm(false); return;
+        case "confirmTopicsOff": e.preventDefault(); confirmTopicsOff(); return;
         case "swallow": e.preventDefault(); return;
         case "overlayClose":
           e.preventDefault();
@@ -1874,6 +2097,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             setSelectedTagIndex(-1);
           }
           const target = notes.find((n) => n.id === moved.target)!;
+          // History walks notes, so from the Topics list it lands in Notes (#345).
+          if (inTopics) switchList("notes");
           if (filter && !noteMatchesQuery(target.content, filter)) {
             // A target the filter hides would be yanked straight back off by the selection
             // sync, so the filter goes, and the mode line says why the list changed.
@@ -1932,10 +2157,15 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         case "export": e.preventDefault(); exportNotes(); return;
         case "import": e.preventDefault(); importNotes(); return;
         // `c` composes in context: the new note inherits the active filter's tags (#99).
-        case "compose": e.preventDefault(); createNote(inheritedTags(activeFilter)); return;
+        case "compose":
+          e.preventDefault();
+          if (inTopics) switchList("notes");
+          createNote(inheritedTags(activeFilter));
+          return;
         // Shift+C composes clean: drop the filter, start a blank note (#100).
         case "composeClean":
           e.preventDefault();
+          if (inTopics) switchList("notes");
           setActiveFilter("");
           setFilterQuery("");
           createNote([]);
@@ -1952,6 +2182,14 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         case "next":
         case "prev": {
           e.preventDefault();
+          if (inTopics) {
+            const ids = visibleTopics.map((r) => r.topic.id);
+            const at = ids.indexOf(selectedTopicId ?? "");
+            const to = ids[at + (cmd.type === "next" ? 1 : -1)];
+            if (at >= 0 && to) selectTopic(to);
+            else if (at < 0 && cmd.type === "next" && ids[0]) selectTopic(ids[0]);
+            return;
+          }
           const idx = navigable.findIndex((n) => n.id === selectedId);
           const target = navigable[idx + (cmd.type === "next" ? 1 : -1)];
           if (idx >= 0 && target) setSelectedId(target.id);
@@ -2030,12 +2268,33 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           if (appState === "search") setAppState("idle");
           return;
         case "selectNth": {
+          if (inTopics) {
+            if (visibleTopics.length === 0) return;
+            e.preventDefault();
+            const at = cmd.n === 9 ? visibleTopics.length - 1 : Math.min(cmd.n - 1, visibleTopics.length - 1);
+            selectTopic(visibleTopics[at].topic.id);
+            return;
+          }
           if (navigable.length === 0) return;
           e.preventDefault();
           const idx = cmd.n === 9 ? navigable.length - 1 : Math.min(cmd.n - 1, navigable.length - 1);
           setSelectedId(navigable[idx].id);
           return;
         }
+
+        // --- Topics (#345) ---------------------------------------------------------------
+        case "showNotes": e.preventDefault(); switchList("notes"); return;
+        case "showTopics": e.preventDefault(); switchList("topics"); return;
+        case "lineNext":
+        case "linePrev": {
+          e.preventDefault();
+          if (topicStops.length === 0) return;
+          const at = cursorStop ?? 0;
+          setTopicCursor(Math.max(0, Math.min(topicStops.length - 1, at + (cmd.type === "lineNext" ? 1 : -1))));
+          return;
+        }
+        case "openSource": e.preventDefault(); if (cursorStop !== null) openSourceStop(cursorStop); return;
+        case "toggleTopics": e.preventDefault(); toggleTopics(); return;
 
         // --- Editing --------------------------------------------------------------------
         case "editorTagNext": e.preventDefault(); setEditorTagIndex((prev) => Math.min(prev + 1, editorFilteredTags.length - 1)); return;
@@ -2121,7 +2380,9 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent]);
+  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent,
+    // Topics (#345)
+    topicsAvailable, listMode, inTopics, visibleTopics, selectedTopicId, selectTopic, topicStops, cursorStop, topicsEnabled, showTopicsOffConfirm]);
 
   // Caps Lock is only readable off an event, so every key and click refreshes it (#232).
   const [capsLock, setCapsLock] = useState(false);
@@ -2260,6 +2521,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         tabIndex={-1}
         data-testid="app"
         data-state={appState}
+        data-list-mode={inTopics ? "topics" : "notes"}
         data-theme={themeName}
         style={{
           display: "flex",
@@ -2314,7 +2576,19 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         {/* minHeight: 0 so this row shrinks to the space left over instead of being sized by
             its own content — the divider column alone is hundreds of rows tall (#124). */}
         <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
-          {showList && (
+          {showList && inTopics && (
+            <TopicList
+              topics={topicRows}
+              selectedId={selectedTopicId}
+              onSelect={(id) => {
+                if (id !== selectedTopicId) selectTopic(id);
+                setMobileView("content");
+              }}
+              fullWidth={isNarrow}
+              listRef={listPaneRef}
+            />
+          )}
+          {showList && !inTopics && (
             <NoteList
               notes={displayed}
               archivedNotes={displayedArchived}
@@ -2334,7 +2608,29 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           {/* The rule between panes only means anything when both are on screen. */}
           {!isNarrow && <PaneDivider rows={dividerRows} />}
 
-          {showContent && (
+          {showContent && inTopics && (
+            <NoteContent>
+              {topicsEnabled === false ? (
+                <TopicsOffPanel />
+              ) : topicsEnabled === null ? null : selectedTopic && topicPage ? (
+                <TopicPageView
+                  title={selectedTopic.title}
+                  noteCount={sourceCount(selectedTopic)}
+                  rebuiltAt={selectedTopic.compiledAt}
+                  summary={topicPage.summary}
+                  sections={topicPage.sections}
+                  cursor={cursorStop}
+                  onOpenSource={openSourceStop}
+                  updating={updatingIds.has(selectedTopic.id)}
+                  outOfDate={isOutOfDate(selectedTopic, topicsState)}
+                />
+              ) : topics.length === 0 ? (
+                <TopicsEmptyPanel />
+              ) : null}
+            </NoteContent>
+          )}
+
+          {showContent && !inTopics && (
             <NoteContent>
               {selectedNote && appState === "editing" && selectedNote.id === selectedId ? (
                 <>
@@ -2366,6 +2662,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
                   content={selectedNote?.content ?? ""}
                   premium={premium}
                   source={showSource}
+                  highlight={passageHighlight && passageHighlight.noteId === selectedId ? passageHighlight : null}
                   renderAttachment={(att) => (
                     <AttachmentView attachment={att} store={attachmentStore} onOpen={openAttachment} />
                   )}
@@ -2381,7 +2678,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           saveDetail={saveStatus.code ? `Firestore: ${saveStatus.code}` : undefined}
           capsLock={capsLock}
         >
-          {appState === "editing" ? (notice ? `-- INSERT --  ${notice}` : "-- INSERT --") : notice}
+          {appState === "editing" ? (notice ? `-- INSERT --  ${notice}` : "-- INSERT --") : notice || topicsHint}
         </ModeLine>
 
         <input
@@ -2394,7 +2691,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         />
 
         {/* Idle only: while editing or searching, the native keyboard is the right one. */}
-        {isNarrow && appState === "idle" && keysOpen && <CommandKeypad onKey={pressKey} />}
+        {isNarrow && appState === "idle" && keysOpen && <CommandKeypad onKey={pressKey} topicsKeys={topicsAvailable} />}
         {isNarrow && (
           <MobileToolbar
             view={mobileView}
@@ -2408,10 +2705,14 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
         {showHelp && (
           <HelpOverlay
-            sections={SHORTCUT_SECTIONS}
+            sections={topicsAvailable ? [...SHORTCUT_SECTIONS, TOPICS_SHORTCUTS] : SHORTCUT_SECTIONS}
             guide={{ label: "MCP integration", href: "/help/mcp.html" }}
             onDismiss={() => setShowHelp(false)}
           />
+        )}
+
+        {showTopicsOffConfirm && (
+          <TopicsOffConfirmDialog onConfirm={confirmTopicsOff} onCancel={() => setShowTopicsOffConfirm(false)} />
         )}
 
         {deleteCandidate && (
