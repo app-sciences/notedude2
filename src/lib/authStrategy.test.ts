@@ -16,7 +16,12 @@ const win = (host: string, userAgent: string, standalone: boolean) =>
 
 test("the iOS home-screen app uses the page's own origin for the auth handler", () => {
   assert.equal(authDomainFor(win("app.notedude.app", IPHONE_UA, true)), "app.notedude.app");
-  assert.equal(authDomainFor(win("notedude2.web.app", IPHONE_UA, true)), "notedude2.web.app");
+});
+
+test("the defaults are the production project's (#338)", () => {
+  assert.equal(DEFAULT_AUTH_DOMAIN, "notedude-mcp.firebaseapp.com");
+  // The old project's address is no longer one of ours, so it gets no same-origin handler.
+  assert.equal(authDomainFor(win("notedude2.web.app", IPHONE_UA, true)), DEFAULT_AUTH_DOMAIN);
 });
 
 test("a popup client keeps the default domain, so nothing changes for anyone it works for", () => {
@@ -35,13 +40,13 @@ test("no window (static export, server) means the default", () => {
 });
 
 test("another environment's project uses its own default domain and host list (#171)", () => {
-  const staging = {
-    defaultDomain: "notedude2-staging.firebaseapp.com",
-    sameOriginHosts: ["notedude2-staging.web.app"],
+  const dev = {
+    defaultDomain: "client-david-website-agent.firebaseapp.com",
+    sameOriginHosts: ["notedude-dev.web.app"],
   };
-  assert.equal(authDomainFor(win("notedude2-staging.web.app", IPHONE_UA, true), staging), "notedude2-staging.web.app");
-  assert.equal(authDomainFor(win("app.notedude.app", IPHONE_UA, true), staging), "notedude2-staging.firebaseapp.com");
-  assert.equal(authDomainFor(win("notedude2-staging.web.app", DESKTOP_UA, false), staging), "notedude2-staging.firebaseapp.com");
+  assert.equal(authDomainFor(win("notedude-dev.web.app", IPHONE_UA, true), dev), "notedude-dev.web.app");
+  assert.equal(authDomainFor(win("app.notedude.app", IPHONE_UA, true), dev), "client-david-website-agent.firebaseapp.com");
+  assert.equal(authDomainFor(win("notedude-dev.web.app", DESKTOP_UA, false), dev), "client-david-website-agent.firebaseapp.com");
 });
 
 test("redirect requires both an iOS device and standalone mode", () => {
