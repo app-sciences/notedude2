@@ -249,13 +249,13 @@ test("security rules: a wrong-typed field is rejected", async ({ page, baseURL }
 async function rawUserPath(
   page: Page,
   segments: string[],
-  data?: Record<string, unknown>
+  data?: Record<string, unknown> | null
 ): Promise<WriteResult> {
   return page.evaluate(
     ([segs, payload]) =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__testUserPath(segs, payload) as Promise<WriteResult>,
-    [segments, data] as [string[], Record<string, unknown> | undefined]
+    [segments, data] as [string[], Record<string, unknown> | null | undefined]
   );
 }
 
@@ -295,6 +295,75 @@ test.describe("security rules: keepSync mappings are server-only (#142)", () => 
       updatedAt: 1700000000000,
     });
     expect(res.ok).toBe(true);
+  });
+});
+
+test.describe("security rules: Topics collections (#344)", () => {
+  // The Topics worker (notedude_mcp) writes topics, passages, its queue and its state with the
+  // Admin SDK. The browser may read them but never write them; it may only write its own
+  // settings and corrections, each with a closed schema.
+  const denied = (res: WriteResult) => {
+    expect(res.ok).toBe(false);
+    expect(res.code).toContain("permission-denied");
+  };
+  const correction = (fields: Record<string, unknown>) => ({ by: "user", createdAt: 1700000000000, ...fields });
+
+  test("the owner can read worker-written documents but not write them", async ({ page, baseURL }) => {
+    await loadAndSignIn(page, baseURL!);
+    for (const path of [["topics", "t1"], ["passages", "p1"], ["topicsQueue", "n1"], ["topicsMeta", "state"]]) {
+      expect((await rawUserPath(page, path)).ok, path.join("/")).toBe(true);
+      denied(await rawUserPath(page, path, { title: "forged" }));
+      denied(await rawUserPath(page, path, null));
+    }
+    denied(await rawUserPath(page, ["topicsMeta", "other"], { enabled: true }));
+  });
+
+  test("settings accept only enabled and enabledAt", async ({ page, baseURL }) => {
+    await loadAndSignIn(page, baseURL!);
+    expect((await rawUserPath(page, ["topicsMeta", "settings"], { enabled: true, enabledAt: 1700000000000 })).ok).toBe(true);
+    expect((await rawUserPath(page, ["topicsMeta", "settings"], { enabled: false })).ok).toBe(true);
+    expect((await rawUserPath(page, ["topicsMeta", "settings"])).ok).toBe(true);
+    denied(await rawUserPath(page, ["topicsMeta", "settings"], { enabled: "yes" }));
+    denied(await rawUserPath(page, ["topicsMeta", "settings"], { enabled: true, model: "something-else" }));
+    expect((await rawUserPath(page, ["topicsMeta", "settings"], null)).ok).toBe(true);
+  });
+
+  test("corrections accept each kind with its own fields, by the user", async ({ page, baseURL }) => {
+    await loadAndSignIn(page, baseURL!);
+    const valid = [
+      correction({ kind: "move", passageId: "p1", fromTopicId: "a", toTopicId: "b" }),
+      correction({ kind: "remove", passageId: "p1", topicId: "a" }),
+      correction({ kind: "merge", topicId: "a", toTopicId: "b" }),
+      correction({ kind: "rename", topicId: "a", title: "Acme Corp" }),
+      correction({ kind: "dismiss", topicId: "a" }),
+      correction({ kind: "dismiss", topicId: "a", title: "Acme" }),
+    ];
+    for (const [i, data] of valid.entries()) {
+      expect((await rawUserPath(page, ["topicCorrections", `ok${i}`], data)).ok, JSON.stringify(data)).toBe(true);
+    }
+    expect((await rawUserPath(page, ["topicCorrections", "ok0"])).ok).toBe(true);
+    const invalid = [
+      correction({ kind: "move", passageId: "p1", fromTopicId: "a" }),
+      correction({ kind: "rename", topicId: "a", title: "" }),
+      correction({ kind: "rename", topicId: "a", title: "x".repeat(201) }),
+      correction({ kind: "merge", topicId: "a", toTopicId: "b", by: "ai" }),
+      correction({ kind: "remove", passageId: "x".repeat(129), topicId: "a" }),
+      correction({ kind: "explode", topicId: "a" }),
+      correction({ kind: "dismiss", topicId: "a", extra: true }),
+      correction({ kind: "dismiss", topicId: "a", undoneAt: 1700000000001 }),
+      { kind: "dismiss", topicId: "a", by: "user", createdAt: "yesterday" },
+    ];
+    for (const [i, data] of invalid.entries()) denied(await rawUserPath(page, ["topicCorrections", `bad${i}`], data));
+  });
+
+  test("a correction can later be undone, but not otherwise changed, and can be deleted", async ({ page, baseURL }) => {
+    await loadAndSignIn(page, baseURL!);
+    const original = correction({ kind: "merge", topicId: "a", toTopicId: "b" });
+    expect((await rawUserPath(page, ["topicCorrections", "c1"], original)).ok).toBe(true);
+    denied(await rawUserPath(page, ["topicCorrections", "c1"], { ...original, toTopicId: "c" }));
+    denied(await rawUserPath(page, ["topicCorrections", "c1"], { ...original, undoneAt: "now" }));
+    expect((await rawUserPath(page, ["topicCorrections", "c1"], { ...original, undoneAt: 1700000000500 })).ok).toBe(true);
+    expect((await rawUserPath(page, ["topicCorrections", "c1"], null)).ok).toBe(true);
   });
 });
 
