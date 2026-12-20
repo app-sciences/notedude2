@@ -9,6 +9,8 @@ import {
   setTask,
   indentList,
   stripMarkdownPrefix,
+  parseNoteLines,
+  lineSpan,
 } from "./markdown.ts";
 
 /**
@@ -400,4 +402,38 @@ test("Enter on a checklist item opens a fresh unchecked one, whatever state it w
 test("Enter on an empty checklist item ends the list", () => {
   const r = continueList("- [ ] one\n- [ ] ", 16, 16);
   assert.equal(r?.text, "- [ ] one\n");
+});
+
+// ---------------------------------------------------------------- source lines (#345)
+
+test("parseNoteLines gives the same blocks as parseNote, each with the source lines it came from", () => {
+  const content = "# Title\nplain\n* a\n* b\n```js\nx = 1\ny = 2\n```\n| h | i |\n|---|---|\n| 1 | 2 |\n> quote\n---\nlast";
+  for (const premium of [false, true]) {
+    const { blocks, lines } = parseNoteLines(content, { premium });
+    assert.deepEqual(blocks, parseNote(content, { premium }));
+    assert.equal(lines.length, blocks.length);
+  }
+  const { lines } = parseNoteLines(content, { premium: true });
+  assert.deepEqual(lines, [
+    [0, 0], [1, 1], [2, 2], [3, 3],
+    [4, 7], // the fence, through its closing line
+    [8, 10], // the table: header, separator, one row
+    [11, 11], [12, 12], [13, 13],
+  ]);
+  // An unclosed fence runs to the end of the note.
+  assert.deepEqual(parseNoteLines("a\n```\nb\nc", { premium: true }).lines, [[0, 0], [1, 3]]);
+});
+
+test("lineSpan maps character offsets to the first and last line they touch", () => {
+  const content = "one\ntwo\nthree\nfour";
+  assert.deepEqual(lineSpan(content, 0, 3), [0, 0]);
+  assert.deepEqual(lineSpan(content, 4, 13), [1, 2]);
+  assert.deepEqual(lineSpan(content, 5, 9), [1, 2]);
+  // An end right after a newline does not reach into the next line.
+  assert.deepEqual(lineSpan(content, 0, 4), [0, 0]);
+  assert.deepEqual(lineSpan(content, 14, 18), [3, 3]);
+  // Offsets past the end are clamped; an empty or inverted range is one line.
+  assert.deepEqual(lineSpan(content, 14, 400), [3, 3]);
+  assert.deepEqual(lineSpan(content, 6, 6), [1, 1]);
+  assert.deepEqual(lineSpan(content, 9, 2), [2, 2]);
 });
