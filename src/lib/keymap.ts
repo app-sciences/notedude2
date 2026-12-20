@@ -46,6 +46,13 @@ export interface KeyState {
   editorDropdown: { open: boolean; highlighted: boolean };
   /** The open textarea has native undo history of its own (the user typed in it). */
   editorHasHistory: boolean;
+  /** Running on a Mac (or iPad). Picks the platform's history keys (#328). */
+  mac: boolean;
+}
+
+/** Whether a `navigator.platform` string is a Mac or an iPad (which uses Mac keyboard conventions). */
+export function isMacPlatform(platform: string): boolean {
+  return /^(Mac|iPhone|iPad|iPod)/.test(platform);
 }
 
 export const ESC_DOUBLE_MS = 500;
@@ -182,6 +189,11 @@ export function resolveKey(s: KeyState, e: KeyLike): Command | null {
   // Cmd only: Ctrl+[ is Escape in terminals and some layouts.
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "[" || e.key === "]")) {
     return { type: "history", dir: e.key === "[" ? -1 : 1 };
+  }
+  // Windows and Linux: Alt+← / Alt+→, Chrome's and Slack's back / forward there (#328). Not on
+  // a Mac, where they move by word in text. Ctrl+Alt+arrows are GNOME's workspace switch.
+  if (!s.mac && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    return { type: "history", dir: e.key === "ArrowLeft" ? -1 : 1 };
   }
   // ⌘/ or Ctrl+/ shows the shortcuts from any mode. A chord, so a plain `/` still types.
   if (primary(e) && !e.altKey && e.key === "/") return { type: "help" };

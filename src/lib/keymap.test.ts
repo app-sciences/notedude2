@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  resolveKey, nextMode, focusFor, PREFIX_COMMANDS, TASK_FILTERS,
+  resolveKey, nextMode, focusFor, isMacPlatform, PREFIX_COMMANDS, TASK_FILTERS,
   type KeyState, type KeyLike, type Mode, type Overlay, type Prefix, type Command, type CommandType,
 } from "./keymap.ts";
 
@@ -92,6 +92,7 @@ const state = (over: Partial<KeyState> = {}): KeyState => ({
   searchDropdown: { open: false, highlighted: false },
   editorDropdown: { open: false, highlighted: false },
   editorHasHistory: false,
+  mac: true,
   ...over,
 });
 
@@ -234,6 +235,40 @@ function assertTable(s: KeyState, raw: Table, label: string) {
 
 test("Idle: every key press resolves exactly as the shortcut table says, and nothing else is bound", () => {
   assertTable(state(), IDLE, "idle");
+});
+
+// Windows and Linux: Alt+← / Alt+→ are Chrome's (and Slack's) back / forward there, so they
+// walk note history like ⌘[ / ⌘] (#328). On a Mac, Alt+← / Alt+→ move by word and stay unbound.
+const WIN_LINUX_HISTORY: Table = { "Alt+ArrowLeft": "history", "Alt+ArrowRight": "history" };
+
+test("Windows and Linux: Alt+← / Alt+→ walk note history in every mode, and nothing else changes (#328)", () => {
+  assertTable(state({ mac: false }), { ...IDLE, ...WIN_LINUX_HISTORY }, "idle, win/linux");
+  assertTable(state({ mode: "editing", mac: false }), { ...EDITING, ...WIN_LINUX_HISTORY }, "editing, win/linux");
+  assertTable(state({ mode: "search", mac: false }), { ...SEARCH(), ...WIN_LINUX_HISTORY }, "search, win/linux");
+  assertTable(state({ mode: "substitute", mac: false }), {
+    ...anyMods(plainMods(plainMods(anyMods(SUBSTITUTE, "Escape", "cancelSubstitute"), "ArrowDown", "substituteTagMove"), "ArrowUp", "substituteTagMove"), "Enter", "applySubstitution"),
+    ...WIN_LINUX_HISTORY,
+  }, "substitute, win/linux");
+});
+
+test("Windows and Linux: Alt+← goes back and Alt+→ goes forward", () => {
+  assert.deepEqual(resolveKey(state({ mac: false }), press("Alt+ArrowLeft")), { type: "history", dir: -1 });
+  assert.deepEqual(resolveKey(state({ mac: false }), press("Alt+ArrowRight")), { type: "history", dir: 1 });
+});
+
+test("Mac: Alt+← / Alt+→ are left to word movement in the editor and the search box", () => {
+  for (const mode of ["editing", "search"] as Mode[]) {
+    assert.equal(type(state({ mode }), "Alt+ArrowLeft"), null, mode);
+    assert.equal(type(state({ mode }), "Alt+ArrowRight"), null, mode);
+  }
+});
+
+test("isMacPlatform tells Mac (and iPad) from Windows and Linux", () => {
+  assert.equal(isMacPlatform("MacIntel"), true);
+  assert.equal(isMacPlatform("iPad"), true);
+  assert.equal(isMacPlatform("Win32"), false);
+  assert.equal(isMacPlatform("Linux x86_64"), false);
+  assert.equal(isMacPlatform(""), false);
 });
 
 test("Idle: the second Esc within the double-press window clears the filter instead", () => {

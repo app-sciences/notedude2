@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, noteMatchesQuery, type Note } from "../lib/noteList";
 import {
+  isMacPlatform,
   resolveKey, nextMode, PREFIX_COMMANDS, ESC_DOUBLE_MS, PREFIX_TIMEOUT_MS,
   type Command, type KeyState, type Mode, type Overlay, type Prefix,
 } from "../lib/keymap";
@@ -247,7 +248,8 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["j / ↓",   "next note"],
     ["k / ↑",   "previous note"],
     ["1 – 9",   "jump to note by position"],
-    ["⌘[ / ⌘]", "navigate back / forward in history"],
+    ["⌘[ / ⌘]", "navigate back / forward in history (lands out of edit mode)"],
+    ["Alt+← / Alt+→", "back / forward in history on Windows and Linux"],
     ["c",       "create new note (inherits tags from the active search)"],
     ["Shift+C", "create new note, clearing the active search"],
     ["e / i",   "edit selected note"],
@@ -1825,6 +1827,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           highlighted: editorTagIndex >= 0,
         },
         editorHasHistory: editorHasHistoryRef.current,
+        mac: isMacPlatform(navigator.platform ?? ""),
       };
       const cmd = resolveKey(keyState, {
         key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,

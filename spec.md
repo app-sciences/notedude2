@@ -271,6 +271,7 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
 | `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
 | `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. Always lands on the target in Idle; an open edit is saved first (#327, #328). See **Navigation history** |
+| `Alt+←` / `Alt+→` | IS/ES/SS/SS-sub | Windows and Linux only: the same as `⌘[` / `⌘]` (#328) |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -363,6 +364,13 @@ From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 15
 
 `⌘[` and `⌘]` move back and forward through the notes the user has selected, like a
 browser's back and forward buttons with notes for pages.
+
+- **Keys per platform** (#328). Mac: `⌘[` / `⌘]`, as in Slack and Notion. Windows and Linux:
+  `Alt+←` / `Alt+→`, Chrome's and Slack's back / forward keys there. Both take over the browser's
+  own back / forward while the app has focus, which would otherwise leave the app (notes have
+  no URLs of their own). `Alt+←` / `Alt+→` are not bound on a Mac, where they move by word in
+  text, and `Ctrl+[` is not used, since it is Escape in terminals and on some layouts.
+  Everything said below about `⌘[` / `⌘]` holds for `Alt+←` / `Alt+→` too.
 
 - **Every selection is a visit**, however it happened: `j` / `k`, a click, a search, a task
   filter, `c`. A visit is appended after the current position and drops every forward entry.
