@@ -210,6 +210,11 @@ function anyMods(t: Table, bare: string, cmd: CommandType): Table {
   return out;
 }
 
+/** Bind a named key bare and with Shift only (Ctrl, Alt and Cmd variants stay as the table had them). */
+function plainMods(t: Table, bare: string, cmd: CommandType): Table {
+  return { ...t, [bare]: cmd, [`Shift+${bare}`]: cmd };
+}
+
 function assertTable(s: KeyState, raw: Table, label: string) {
   const table: Table = Object.fromEntries(Object.entries(raw).map(([k, v]) => [canon(k), v]));
   for (const k of Object.keys(table)) {
@@ -251,8 +256,8 @@ test("Editing: once the textarea has its own history, ⌘Z / ⇧⌘Z are left to
   assertTable(state({ mode: "editing", editorHasHistory: true }), t, "editing with history");
 });
 
-test("Editing: the tag-completion dropdown takes arrows and Esc, and Enter only with a row highlighted", () => {
-  const open = anyMods(anyMods(anyMods(EDITING, "ArrowDown", "editorTagNext"), "ArrowUp", "editorTagPrev"), "Escape", "editorTagDismiss");
+test("Editing: the tag-completion dropdown takes plain arrows and Esc, and Enter only with a row highlighted", () => {
+  const open = anyMods(plainMods(plainMods(EDITING, "ArrowDown", "editorTagNext"), "ArrowUp", "editorTagPrev"), "Escape", "editorTagDismiss");
   assertTable(state({ mode: "editing", editorDropdown: { open: true, highlighted: false } }), open, "editor dropdown");
   const picked = anyMods(open, "Enter", "editorTagPick");
   assertTable(state({ mode: "editing", editorDropdown: { open: true, highlighted: true } }), picked, "editor dropdown, highlighted");
@@ -267,7 +272,7 @@ test("Search: Esc Esc clears the filter", () => {
 });
 
 test("Search: the tag dropdown takes arrows and Esc; Enter and Shift+Backspace need a highlighted tag", () => {
-  const open = anyMods(anyMods(anyMods(SEARCH(), "ArrowDown", "searchTagMove"), "ArrowUp", "searchTagMove"), "Escape", "searchTagDismiss");
+  const open = anyMods(plainMods(plainMods(SEARCH(), "ArrowDown", "searchTagMove"), "ArrowUp", "searchTagMove"), "Escape", "searchTagDismiss");
   assertTable(state({ mode: "search", searchDropdown: { open: true, highlighted: false } }), open, "search dropdown");
   const hl = anyMods(open, "Enter", "searchTagInsert");
   for (const e of ALL_KEYS) if (e.key === "Backspace" && e.shiftKey) hl[sig(e)] = "openSubstitute";
@@ -275,7 +280,7 @@ test("Search: the tag dropdown takes arrows and Esc; Enter and Shift+Backspace n
 });
 
 test("Tag substitution: Esc cancels, arrows pick, Enter applies; every other key types the replacement", () => {
-  const sub = (enter: CommandType) => anyMods(anyMods(anyMods(anyMods(SUBSTITUTE, "Escape", "cancelSubstitute"),
+  const sub = (enter: CommandType) => anyMods(plainMods(plainMods(anyMods(SUBSTITUTE, "Escape", "cancelSubstitute"),
     "ArrowDown", "substituteTagMove"), "ArrowUp", "substituteTagMove"), "Enter", enter);
   assertTable(state({ mode: "substitute" }), sub("applySubstitution"), "substitute");
   const filled = sub("substituteFill");
