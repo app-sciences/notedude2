@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inheritedTags, extractTags, getHashTokenBeforeCursor, sortNotes, type Note } from "./noteList.ts";
+import { inheritedTags, extractTags, getHashTokenBeforeCursor, sortNotes, pendingSafeUpdatedAt, type Note } from "./noteList.ts";
 import { isArchivedContent, withTaskTag, withoutTaskTag } from "./tags.ts";
 
 const note = (id: string, content: string, updatedAt: number, pinned = false): Note => ({
@@ -36,4 +36,15 @@ test("archive recognition and task retagging preserve ordinary text and unrelate
   assert.equal(withTaskTag(today, "#tasks-done"), "Review #work #tasks-done");
   assert.equal(withoutTaskTag(today), note);
   assert.equal(withoutTaskTag(note), note);
+});
+
+test("a pending snapshot never moves a note's updatedAt backwards (Firestore estimates whole seconds) (#122)", () => {
+  // Archived locally at .988; the pending snapshot's estimate reads .000 of the same second.
+  assert.equal(pendingSafeUpdatedAt(1_000_988, { updatedAt: 1_000_000, pendingWrite: true }), 1_000_988);
+  // A later estimate (another device's newer write echoed while ours is pending) still wins.
+  assert.equal(pendingSafeUpdatedAt(1_000_988, { updatedAt: 1_002_000, pendingWrite: true }), 1_002_000);
+  // Once acked, the server's timestamp is the truth, even if it is earlier than the local clock.
+  assert.equal(pendingSafeUpdatedAt(1_000_988, { updatedAt: 1_000_950, pendingWrite: false }), 1_000_950);
+  // No local copy: the snapshot is all there is.
+  assert.equal(pendingSafeUpdatedAt(undefined, { updatedAt: 1_000_000, pendingWrite: true }), 1_000_000);
 });

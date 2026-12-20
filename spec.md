@@ -11,7 +11,7 @@ notedude runs on phones as an installable PWA. It previously refused to load on 
 Below a **640px** viewport the three-pane layout cannot fit, so the list and content panes are shown **one at a time**:
 
 - The list pane opens first, at full width. The content pane and the vertical rule between panes are not rendered
-- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `e` key to hand, and the list offers nothing to select or copy). On desktop a click only selects. Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
+- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `e` key to hand, and the list offers nothing to select or copy). On desktop a click only selects, and so does a **mouse** click in a narrow desktop window: only a touch tap (`pointerType === "touch"`) opens the editor (#327). Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
 - A toolbar (`data-testid="mobile-toolbar"`) sits above the footer carrying the two actions that are otherwise keyboard-only:
   - **`$ new note█`** (`data-testid="mobile-compose"`) in list view — equivalent to `c`, and inherits the active filter's tags the same way
   - **`$ cd ..`** (`data-testid="mobile-back"`) in content view — equivalent to `Esc`: it commits the edit, then returns to the list
@@ -136,6 +136,16 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
 ### 2. Editing State (ES)
 - Note content is editable in the Content Pane
 - Keyboard shortcuts are intercepted only for exit commands
+- **An existing note becomes editable only with `e` or `i` (#327).** Nothing else puts a note
+  that already exists into Editing State: not `Enter`, a click, a double-click, focus or blur,
+  clearing the search, or `⌘[` / `⌘]`. Creating a note opens the new note
+  for editing (`c`, `Shift+C`, the compose button, a share). Two further routes exist because
+  there is no keyboard: a **touch** tap on a note in the single-pane (phone) layout, and clicking
+  another note in the list **while already editing**, which saves the note being left and keeps
+  editing on the target (#169). `⌘[` / `⌘]` always land out of Editing State, even when pressed
+  while editing (#328). A mouse click
+  in a narrow desktop window only selects. Pinned by `src/lib/keymap.test.ts` (no key but
+  `e`, `i`, `c`, `Shift+C` enters Editing from Idle or Search) and `e2e/edit-entry.spec.ts`.
 - **Editing opens with `e`, never with `Enter`.** `Enter` is the reflex key — pressed after
   navigating, after a search, after anything — and in Editing State every bare key types
   instead of commanding, so an accidental entry reads as the keyboard having stopped
@@ -205,11 +215,13 @@ App Start → IS
 
 IS → 'c'                    → ES    (new note created, inheriting the active filter's tags)
 IS → 'Shift+C'              → ES    (filter cleared, new blank note created)
-IS → 'e'                    → ES    (selected note becomes editable, cursor at end)
+IS → 'e' / 'i'              → ES    (selected note becomes editable, cursor at end)
+IS/SS → '⌘[' / '⌘]'         → IS    (previous / next note selected; never editable, #327)
 IS → '/'                    → SS    (search bar focused)
 IS → 'Esc Esc'              → IS    (message filter cleared)
 
 ES → 'Esc'                  → IS    (edits saved)
+ES → '⌘[' / '⌘]'            → IS    (edits saved, previous / next note selected, #328)
 ES → 'Cmd/Ctrl + Enter'     → IS    (edits saved)
 ES → window loses focus     → IS    (edits saved, same as Esc — #187)
 ES → 15 min without input  → IS    (edits saved — inactivity timeout, #160)
@@ -256,6 +268,9 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `Shift+Z`        | IS         | Redo the last undone note action            |
 | `Shift+E`        | IS         | Export all notes (including archived) to a `notedude-YYYY-MM-DD.json` backup file — see **Export / Import** |
 | `Shift+I`        | IS         | Import notes from a backup file (opens the file picker) — see **Export / Import** |
+| `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
+| `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
+| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. Always lands on the target in Idle; an open edit is saved first (#327, #328). See **Navigation history** |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -294,9 +309,36 @@ In Idle State, `⌘C` / `Ctrl+C` copies the selected note to the clipboard.
 
 `⌘C` rather than `Shift+C`: `Shift+C` is compose-clean (#100), and copy is the reflex.
 
+**Modifier rules (#320).**
+
+- `Cmd/Ctrl` in this table means exactly one of the two. Holding both is not a binding.
+- `Esc` leaves the editor whatever modifiers are held, so the editor is never a trap.
+- **AltGr is a character key, never a shortcut.** On Windows and Linux AltGr arrives as
+  `Ctrl+Alt`, and on German, Polish, French, Nordic and many other layouts AltGr plus a digit
+  types `{ [ ] }`, `@` or `²`. A key press with AltGr held (`getModifierState("AltGraph")`)
+  is always text, so typing `}` never fires `Ctrl+Alt+0`.
+- The whole table is implemented as a pure state machine in `src/lib/keymap.ts` and tested
+  exhaustively, every mode against every key, in `src/lib/keymap.test.ts`.
+
 **Bare-key idle shortcuts ignore modifier combinations.** A bare key such as `c` or `p` does
 not fire while `⌘`, `Ctrl` or `Alt` is held unless that combination is explicitly bound.
 Before this, `⌘C` matched the bare `c` and composed a new note instead of copying (#211).
+
+### Platforms and reserved shortcuts (#322, #84, #298)
+
+The app runs in Chrome on macOS, Windows and Linux. `Cmd/Ctrl` in this spec means `Cmd` on
+macOS and `Ctrl` on Windows and Linux.
+
+- **No shortcut may collide with one the OS or Chrome reserves** unless the collision is a
+  recorded decision. `src/lib/reservedShortcuts.ts` lists the reserved chords per platform,
+  taken from Chrome's and Apple's published shortcut lists, each marked with whether the page
+  ever sees the key. `src/lib/reservedShortcuts.test.ts` resolves every app binding on each
+  platform and fails on any collision that is not in its accepted list with a reason.
+- A key the browser keeps for itself (it never reaches the page, such as `Shift+⌘T`) may only
+  be bound as a secondary key with a primary that works everywhere (checklists use `Shift+⌘L`).
+- The Playwright suite runs on macOS, Windows and Ubuntu (`ControlOrMeta` for the platform
+  modifier). Headless browsers cannot show which keys the real browser takes before the page,
+  so those are checked by hand before each release with `docs/qa/cross-platform-shortcuts.md`.
 
 ## Tag Search Keyboard Shortcuts
 
@@ -312,8 +354,39 @@ From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 15
 | `m`        | Open task-move overlay (includes `#tasks-done`) |
 
 - The filter is applied immediately and the first matching note is selected
-- If the second key is not one of the above, the prefix is cancelled silently
+- If the second key is not one of the above, the prefix is cancelled silently **and the key does nothing else** (#320). The same holds for the other chords, `d d`, `d m`, `l l` and `r r`: an armed chord owns the next bare key. So `d` then `Shift+D` neither deletes nor opens the donate page, and `d`, `t`, `d` never deletes
+- Chords with `⌘`, `Ctrl` or `Alt` held (`⌘C`, `⌘/`, `⌘[`) are not part of a chord and keep their own meaning
+- A chord lapses after 1500ms, and is cancelled when a command leaves Idle State
 - Shortcuts only fire from Idle State
+
+## Navigation history (#321)
+
+`⌘[` and `⌘]` move back and forward through the notes the user has selected, like a
+browser's back and forward buttons with notes for pages.
+
+- **Every selection is a visit**, however it happened: `j` / `k`, a click, a search, a task
+  filter, `c`. A visit is appended after the current position and drops every forward entry.
+  Selecting the note already at the current position records nothing.
+- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution) and always
+  **select** the target and leave the app in Idle, for consistency: only `e` / `i` make an
+  existing note editable (#327, #328). From Editing the open note is saved first (and an
+  untouched new note discarded, as with `Esc`). Leaving Search this way keeps the typed query
+  as the filter, as `Esc` does, and cancels a substitution prompt. If the target does not match
+  the filter, the filter is cleared so the target can be shown, and the mode line says
+  `filter cleared`.
+  They do nothing while an overlay (help, delete confirmation, task-move, attachments) is open.
+- Arriving at a note through history is **not** a visit, so going back and then forward
+  returns exactly where the user was.
+- **A note that no longer exists is skipped** (deleted, discarded, removed in another tab), in
+  both directions. When nothing exists in that direction, nothing happens: no note changes
+  and the state stays as it was.
+- History holds the newest 200 entries and lives for the session only.
+- `⌘` only, not `Ctrl`: `Ctrl+[` is Escape on some keyboards. A Windows and Linux binding is
+  open in #298.
+
+Implemented as pure functions in `src/lib/navHistory.ts`, tested against a reference model
+over every sequence of seven operations and through the state machine over every six-key
+sequence in `src/lib/navHistory.test.ts`.
 
 ## Task-Move Overlay
 
@@ -639,6 +712,15 @@ Page views only: the automatic `page_view` that `gtag('config', …)` sends on l
 ### What is never sent
 
 Note content, titles, tags and search text; no user id, email or any other identity. `anonymize_ip` is on, and Google signals and ad personalization are off.
+
+### Testing (#324)
+
+- Without an ID: the main suite asserts no page loads `gtag.js` or contacts Google (`e2e/analytics.spec.ts`).
+- With an ID: `ANALYTICS_ON=true npx playwright test` builds the export with a fake `G-` ID,
+  stubs `gtag.js`, and asserts the script loads with that ID, the bootstrap carries exactly
+  `js` and one `config` with `anonymize_ip` on and signals off, and that note text, tags,
+  search text and the account email never appear in `dataLayer` or any request to a Google
+  host (`e2e/analytics-on.spec.ts`, CI job `analytics-on`).
 
 ## Markdown
 
@@ -1237,6 +1319,12 @@ Notes live at `users/{userId}/notes/{noteId}`.
 - **Tag-only content changes** — archive/unarchive (`Shift+Y`, `z`) and task-move (`t` → `m`) — go through `setNoteContent(uid, noteId, content)`, a field-level `updateDoc` of `content` + `updatedAt`. The caller owns the tag arithmetic; the helper writes exactly the content it is handed and nothing else. The predecessor `archiveNote()` appended `#archived` itself while its only caller had already appended it, so Firestore received `#archived` twice — invisible to the UI suite, which reads local state. See #118.
 - **Discarding an emptied note deletes its document** (`deleteNote`, a `deleteDoc`), the same write as `dd`. It used to be local-only, so the next snapshot or a reload brought the note back as "No Text Entered" on every device (#184). A note still `isNew` was never written (#77), so its discard issues no write. Undoing a discard re-creates the document from the snapshot (`saveNote`), and redoing it deletes the document again, so both hold on every device. The delete is tracked like any write, so a rejected one is reported rather than silently leaving the two sides disagreeing (#76).
 - **Snapshots read pending timestamps as estimates.** `subscribeToNotes` reads each doc with `serverTimestamps: "estimate"`. A write still awaiting server ack carries `serverTimestamp()` as `null`, which would read as `updatedAt = 0` and sink the note to the bottom of every `updatedAt`-sorted list (search) until the ack landed, then jump it back to the top — e.g. `Shift+Y` in a filtered list made the note vanish and reappear. Covered by the emulator round-trip suite, since local-state tests never see it. See #192.
+- **A pending estimate never moves a note backwards (#122).** Firestore's estimate has
+  whole-second precision: a note archived at 12:00:00.988 reads back as 12:00:00.000 until the
+  server acks it. Another note acked at 12:00:00.162 then briefly sorted above it, so the
+  archived section flickered for one snapshot. While a snapshot's copy of a note has pending
+  writes, the note keeps the later of its local and estimated `updatedAt`; once acked, the
+  server's timestamp is used as is.
 
 ### Save reliability — no silent loss (#76, #198)
 Every Firestore write used to be fire-and-forget (`.catch(console.error)`), and the list row
