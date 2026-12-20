@@ -65,3 +65,19 @@ export function pendingSafeUpdatedAt(
   if (!remote.pendingWrite || localUpdatedAt === undefined) return remote.updatedAt;
   return Math.max(localUpdatedAt, remote.updatedAt);
 }
+
+/**
+ * Whether a note matches a search / filter query: every word must appear, and a `#tag` word
+ * must appear as a whole tag. An empty query matches everything.
+ */
+export function noteMatchesQuery(content: string, query: string): boolean {
+  if (!query.trim()) return true;
+  const lower = content.toLowerCase();
+  return query.trim().split(/\s+/).every((part) => {
+    if (part.startsWith("#")) {
+      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`${escaped}(?=[\\s,.]|$)`, "i").test(content);
+    }
+    return lower.includes(part.toLowerCase());
+  });
+}

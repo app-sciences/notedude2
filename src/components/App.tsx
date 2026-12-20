@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
-import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, type Note } from "../lib/noteList";
+import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, noteMatchesQuery, type Note } from "../lib/noteList";
 import {
   resolveKey, nextMode, PREFIX_COMMANDS, ESC_DOUBLE_MS, PREFIX_TIMEOUT_MS,
   type Command, type KeyState, type Mode, type Overlay, type Prefix,
@@ -495,6 +495,13 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const notesRef = useRef(notes);
   notesRef.current = notes;
   // Navigation history: list of note IDs visited (in editing or idle selection)
+  // The pointer that pressed last: only a touch tap on a note opens the editor (#327).
+  const lastPointerTypeRef = useRef<string>("mouse");
+  useEffect(() => {
+    const read = (e: PointerEvent) => { lastPointerTypeRef.current = e.pointerType; };
+    window.addEventListener("pointerdown", read, true);
+    return () => window.removeEventListener("pointerdown", read, true);
+  }, []);
   // ⌘[ / ⌘] history of selected notes (src/lib/navHistory.ts).
   const navRef = useRef<NavHistory>(emptyHistory);
 
@@ -554,18 +561,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
       };
     }
 
-    const matchesQuery = (n: Note) => {
-      if (!query.trim()) return true;
-      const lower = n.content.toLowerCase();
-      const parts = query.trim().split(/\s+/);
-      return parts.every((part) => {
-        if (part.startsWith("#")) {
-          const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          return new RegExp(`${escaped}(?=[\\s,.]|$)`, "i").test(n.content);
-        }
-        return lower.includes(part.toLowerCase());
-      });
-    };
+    const matchesQuery = (n: Note) => noteMatchesQuery(n.content, query);
     if (!query.trim()) {
       // Archived notes are not hidden — they sort to the end, below the divider (#96).
       return splitArchived(sortNotes(notes));
@@ -1867,10 +1863,27 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           const moved = step(navRef.current, cmd.dir, (id) => notes.some((n) => n.id === id));
           if (!moved) return;
           navRef.current = moved.history;
+          // History always lands in Idle: only e / i make an existing note editable (#327,
+          // #328). An open edit is saved first, exactly as Esc would.
+          let filter = activeFilter;
           if (appState === "editing") saveEdits();
-          if (appState === "substitute") setSubstituteSource(null);
+          if (appState === "search") filter = filterQuery; // as Esc: the typed query is kept
+          if (appState === "substitute") {
+            filter = savedSearchRef.current.filter;
+            setSubstituteSource(null);
+            setSelectedTagIndex(-1);
+          }
+          const target = notes.find((n) => n.id === moved.target)!;
+          if (filter && !noteMatchesQuery(target.content, filter)) {
+            // A target the filter hides would be yanked straight back off by the selection
+            // sync, so the filter goes, and the mode line says why the list changed.
+            filter = "";
+            showNotice("filter cleared");
+          }
+          setActiveFilter(filter);
+          setFilterQuery(filter);
           setSelectedId(moved.target);
-          setAppState("editing");
+          setAppState("idle");
           return;
         }
         case "help": e.preventDefault(); setShowHelp(true); return;
@@ -2308,9 +2321,9 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
               selectedId={selectedId}
               flashingId={saveFlashId}
               onSelect={(id) => {
-                // A phone has no `e`/`i` under the thumb, so a tap goes straight to the
-                // editor; with a pointer and keyboard a click only selects.
-                if (isNarrow) enterEditing(id);
+                // A phone has no `e`/`i` under the thumb, so a touch tap goes straight to the
+                // editor. A mouse click only selects, in a narrow desktop window too (#327).
+                if (isNarrow && lastPointerTypeRef.current === "touch") enterEditing(id);
                 else { setSelectedId(id); setMobileView("content"); }
               }}
               fullWidth={isNarrow}

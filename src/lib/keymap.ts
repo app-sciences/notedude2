@@ -178,7 +178,7 @@ export function resolveKey(s: KeyState, e: KeyLike): Command | null {
       return { type: "swallow" };
   }
 
-  // ⌘[ / ⌘] walk the navigation history from any mode, opening the note for editing.
+  // ⌘[ / ⌘] walk the navigation history from any mode, landing on the note in Idle.
   // Cmd only: Ctrl+[ is Escape in terminals and some layouts.
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "[" || e.key === "]")) {
     return { type: "history", dir: e.key === "[" ? -1 : 1 };
@@ -348,8 +348,9 @@ export function nextMode(
       return "editing";
     case "edit":
       return hasNote ? "editing" : mode;
+    // History selects its target and always lands in Idle, even from Editing (#327, #328).
     case "history":
-      return "editing";
+      return "idle";
     case "search":
       return "search";
     case "exitEditing":
