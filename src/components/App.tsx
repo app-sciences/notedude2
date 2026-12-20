@@ -2,7 +2,11 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, type Note } from "../lib/noteList";
-import { isArchiveKey } from "../lib/shortcuts";
+import {
+  resolveKey, nextMode, PREFIX_COMMANDS, ESC_DOUBLE_MS, PREFIX_TIMEOUT_MS,
+  type Command, type KeyState, type Mode, type Overlay, type Prefix,
+} from "../lib/keymap";
+import { emptyHistory, step, visit, type NavHistory } from "../lib/navHistory";
 import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned, setNoteContent, accountHasNotes, createWelcomeNoteIfAbsent, WELCOME_NOTE_ID, type NoteData } from "../lib/notes";
 import { takePendingShare } from "../lib/share";
 import { isPremium } from "../lib/entitlement";
@@ -60,46 +64,13 @@ import {
   toggleHeading,
   toggleList,
   setTask,
-  type TaskAction,
   zIndices,
-  type HeadingLevel,
-  type ListMarker,
   type ShortcutSection,
   type TextEdit,
 } from "@notedude/ui";
 
-/**
- * Heading keys follow Google Docs: `Cmd/Ctrl+Alt+1/2/3` for levels one to three, `0` for normal
- * text. Keyed by `KeyboardEvent.code` so they survive a non-US layout (Option+1 types `¡` on a
- * Mac, which is why nothing here matches on characters).
- *
- * Not `Shift`: `Cmd+Shift+T` reopens a closed tab in Chrome and is reserved, so the page never
- * sees it, and `Cmd+Shift+3` is the macOS screenshot, which the OS takes before any app does.
- */
-const HEADING_KEYS: Record<string, HeadingLevel | undefined> = {
-  Digit1: 1,
-  Digit2: 2,
-  Digit3: 3,
-};
-
-/**
- * Apple Notes' list keys (`Shift+Cmd/Ctrl+7/8/9`), keyed by `KeyboardEvent.code` for the same
- * reason: `⇧⌘7` arrives as `"&"` in `e.key`.
- */
-const TASK_KEYS: Record<string, TaskAction | undefined> = {
-  KeyL: "todo",
-  KeyT: "todo",
-  KeyI: "progress",
-  KeyD: "done",
-};
-
-const LIST_KEYS: Record<string, ListMarker | undefined> = {
-  Digit7: "bullet",
-  Digit8: "dash",
-  Digit9: "number",
-};
-
-type AppState = "idle" | "editing" | "search" | "substitute";
+// Mode, overlays and shortcuts are decided in src/lib/keymap.ts; its Mode is this AppState.
+type AppState = Mode;
 
 // How long a focused editor survives without a keystroke or pointer press before it saves and
 // drops back to idle (#160). Every bare key types while editing, so an editor the user has
@@ -494,14 +465,18 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const searchRef = useRef<HTMLInputElement>(null);
   const listPaneRef = useRef<HTMLDivElement>(null);
   const lastEscRef = useRef<number>(0);
-  const tPrefixArmed = useRef(false);
-  const tPrefixTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dPrefixArmed = useRef(false);
-  const dPrefixTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lPrefixArmed = useRef(false);
-  const lPrefixTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rPrefixArmed = useRef(false);
-  const rPrefixTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The armed Idle chord (`t …`, `d …`, `l l`, `r r`), if any. It lapses after PREFIX_TIMEOUT_MS.
+  const prefixRef = useRef<Prefix>(null);
+  const prefixTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disarmPrefix = () => {
+    prefixRef.current = null;
+    if (prefixTimerRef.current) { clearTimeout(prefixTimerRef.current); prefixTimerRef.current = null; }
+  };
+  const armPrefix = (prefix: Exclude<Prefix, null>) => {
+    disarmPrefix();
+    prefixRef.current = prefix;
+    prefixTimerRef.current = setTimeout(() => { prefixRef.current = null; prefixTimerRef.current = null; }, PREFIX_TIMEOUT_MS);
+  };
   const welcomeSeededRef = useRef(false);
   const editingNoteIdRef = useRef<string | null>(null);
   // The most recent content of the note being edited that actually held text. A discard
@@ -520,9 +495,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const notesRef = useRef(notes);
   notesRef.current = notes;
   // Navigation history: list of note IDs visited (in editing or idle selection)
-  const navHistoryRef = useRef<string[]>([]);
-  const navIdxRef = useRef(-1); // points to current position in navHistoryRef
-  const navSkipRef = useRef(false); // true while navigating history to avoid re-push
+  // ⌘[ / ⌘] history of selected notes (src/lib/navHistory.ts).
+  const navRef = useRef<NavHistory>(emptyHistory);
 
   const activeQuery = appState === "search" ? filterQuery : activeFilter;
 
@@ -1456,18 +1430,10 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     };
   }, [appState]);
 
-  // Push to nav history when selectedId changes (skip when navigating history itself)
+  // Every selection is a visit. Arriving through ⌘[ / ⌘] is not: the history already points
+  // at the target, so visiting it again records nothing.
   useEffect(() => {
-    if (!selectedId) return;
-    if (navSkipRef.current) { navSkipRef.current = false; return; }
-    const history = navHistoryRef.current;
-    // Don't push duplicate of current position
-    if (history[navIdxRef.current] === selectedId) return;
-    // Truncate forward history
-    const newHistory = history.slice(0, navIdxRef.current + 1);
-    newHistory.push(selectedId);
-    navHistoryRef.current = newHistory;
-    navIdxRef.current = newHistory.length - 1;
+    navRef.current = visit(navRef.current, selectedId);
   }, [selectedId]);
 
   // Folds a Firestore snapshot into local state. The note under the editor keeps its local
@@ -1757,7 +1723,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
    *
    * Returns true when the key was consumed.
    */
-  const applyMarkdownShortcut = (e: KeyboardEvent): boolean => {
+  const applyMarkdownShortcut = (e: KeyboardEvent, cmd: Command): boolean => {
     const el = editorRef.current;
     if (!el) return false;
 
@@ -1792,122 +1758,125 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
       return true;
     };
 
-    if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey) {
-      const level = HEADING_KEYS[e.code];
-      if (level) return commit(toggleHeading(text, from, to, level));
-      if (e.code === "Digit0") return commit(clearHeading(text, from, to));
-    }
-
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey) {
-      // Attach (#259). Bound on the physical key like its neighbours. `preventDefault` matters:
-      // Chrome on Windows/Linux gives Ctrl+Shift+A to "Search tabs".
-      if (e.code === "KeyA") {
+    switch (cmd.type) {
+      case "heading": return commit(toggleHeading(text, from, to, cmd.level));
+      case "body": return commit(clearHeading(text, from, to));
+      // Attach (#259). `preventDefault` matters: Chrome on Windows/Linux gives Ctrl+Shift+A
+      // to "Search tabs".
+      case "attach":
         e.preventDefault();
         fileInputRef.current?.click();
         return true;
-      }
-      // Checklists (#263): L is Apple Notes' own key. T is the same action where the browser
-      // lets the page have it (an installed app window does; a Chrome tab reserves it to
-      // reopen a closed tab, so there it never arrives — which is why L exists).
-      const task = TASK_KEYS[e.code];
-      if (task) return commit(setTask(text, from, to, task));
-      const marker = LIST_KEYS[e.code];
-      if (marker) return commit(toggleList(text, from, to, marker));
+      // Checklists (#263): L is Apple Notes' own key; T is the same where the browser delivers it.
+      case "task": return commit(setTask(text, from, to, cmd.action));
+      case "list": return commit(toggleList(text, from, to, cmd.marker));
+      // Tab only belongs to a list. Anywhere else it falls through, which is what leaves it
+      // available for literal tab characters (#154).
+      case "indent": return commit(indentList(text, from, to, cmd.dir));
+      case "continueList": return commit(continueList(text, from, to));
     }
-
-    // Tab only belongs to a list. Anywhere else it falls through untouched, which is what
-    // leaves it available for literal tab characters (#154).
-    if (e.key === "Tab") {
-      return commit(indentList(text, from, to, e.shiftKey ? -1 : 1));
-    }
-
-    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-      return commit(continueList(text, from, to));
-    }
-
     return false;
   };
 
   // Global keyboard handler
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (showHelp) {
-        const panel = document.querySelector<HTMLElement>('[data-testid="help-overlay-panel"]');
-        if (panel && e.key === "Tab") {
-          const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
-          if (links.length > 0) {
-            e.preventDefault();
-            const current = links.findIndex(link => link === document.activeElement);
-            const next = current < 0 ? (e.shiftKey ? links.length - 1 : 0)
-              : (current + (e.shiftKey ? -1 : 1) + links.length) % links.length;
-            links[next].focus();
-            return;
+      // What the key means is decided by the pure state machine in src/lib/keymap.ts (spec:
+      // Application States, State Transitions, Keyboard Shortcuts). This function only runs it.
+      const overlay: Overlay = showHelp ? "help" : deleteCandidate ? "deleteConfirm"
+        : showTaskMove ? "taskMove" : showAttachments ? "attachments" : null;
+      const keyState: KeyState = {
+        mode: appState,
+        overlay,
+        prefix: prefixRef.current,
+        escPending: Date.now() - lastEscRef.current < ESC_DOUBLE_MS,
+        searchDropdown: {
+          open: (appState === "substitute") || (showTagDropdown && filteredTags.length > 0),
+          highlighted: selectedTagIndex >= 0,
+        },
+        editorDropdown: {
+          open: showEditorTagDropdown && editorFilteredTags.length > 0,
+          highlighted: editorTagIndex >= 0,
+        },
+        editorHasHistory: editorHasHistoryRef.current,
+      };
+      const cmd = resolveKey(keyState, {
+        key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+        altGraph: e.getModifierState?.("AltGraph") ?? false,
+      });
+      if (!cmd) return;
+      // A chord armed in Idle must not survive into another mode and fire on return.
+      if (PREFIX_COMMANDS.has(cmd.type) || nextMode(appState, cmd, !!selectedId) !== appState) disarmPrefix();
+
+      switch (cmd.type) {
+        // --- Overlays -------------------------------------------------------------------
+        case "helpKey": {
+          const panel = document.querySelector<HTMLElement>('[data-testid="help-overlay-panel"]');
+          if (panel && e.key === "Tab") {
+            const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>("a[href]"));
+            if (links.length > 0) {
+              e.preventDefault();
+              const current = links.findIndex(link => link === document.activeElement);
+              const next = current < 0 ? (e.shiftKey ? links.length - 1 : 0)
+                : (current + (e.shiftKey ? -1 : 1) + links.length) % links.length;
+              links[next].focus();
+              return;
+            }
           }
-        }
-        if (e.key === "Enter" && e.target instanceof HTMLAnchorElement && panel?.contains(e.target)) return;
-        if (panel && scrollHelpPanel(panel, e)) return;
-        setShowHelp(false);
-        return;
-      }
-      if (deleteCandidate) {
-        // Modal: Enter accepts, Esc cancels, everything else is swallowed (#195).
-        e.preventDefault();
-        if (e.key === "Escape") { setDeleteCandidate(null); return; }
-        if (e.key === "Enter") confirmDelete();
-        return;
-      }
-      if (showTaskMove) {
-        e.preventDefault();
-        if (e.key === "Escape") { setShowTaskMove(false); return; }
-        if (e.key === "j" || e.key === "ArrowDown") { setTaskMoveIndex(i => Math.min(i + 1, taskTagsSorted.length - 1)); return; }
-        if (e.key === "k" || e.key === "ArrowUp") { setTaskMoveIndex(i => Math.max(i - 1, 0)); return; }
-        if (e.key === "Enter" && selectedId) {
-          applyTaskTag(selectedId, taskTagsSorted[taskMoveIndex]);
+          if (e.key === "Enter" && e.target instanceof HTMLAnchorElement && panel?.contains(e.target)) return;
+          if (panel && scrollHelpPanel(panel, e)) return;
+          setShowHelp(false);
           return;
         }
-        return;
-      }
-      if (showAttachments) {
-        e.preventDefault();
-        const found = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "");
-        if (e.key === "Escape") { setShowAttachments(false); return; }
-        if (e.key === "j" || e.key === "ArrowDown") { setAttachmentIndex((i) => Math.min(i + 1, found.length - 1)); return; }
-        if (e.key === "k" || e.key === "ArrowUp") { setAttachmentIndex((i) => Math.max(i - 1, 0)); return; }
-        if (e.key === "Enter") {
-          const pick = found[attachmentIndex];
-          setShowAttachments(false);
-          if (pick) openAttachment(pick.id);
+        case "cancelDelete": e.preventDefault(); setDeleteCandidate(null); return;
+        case "confirmDelete": e.preventDefault(); confirmDelete(); return;
+        case "swallow": e.preventDefault(); return;
+        case "overlayClose":
+          e.preventDefault();
+          if (overlay === "taskMove") setShowTaskMove(false); else setShowAttachments(false);
+          return;
+        case "overlayNext":
+        case "overlayPrev": {
+          e.preventDefault();
+          const step = cmd.type === "overlayNext" ? 1 : -1;
+          if (overlay === "taskMove") {
+            setTaskMoveIndex(i => Math.max(0, Math.min(i + step, taskTagsSorted.length - 1)));
+          } else {
+            const found = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "");
+            setAttachmentIndex((i) => Math.max(0, Math.min(i + step, found.length - 1)));
+          }
+          return;
         }
-        return;
-      }
-      // cmd+[ / cmd+] navigation history — works in all states
-      if (e.metaKey && (e.key === "[" || e.key === "]")) {
-        e.preventDefault();
-        const history = navHistoryRef.current;
-        const idx = navIdxRef.current;
-        const targetIdx = e.key === "[" ? idx - 1 : idx + 1;
-        if (targetIdx < 0 || targetIdx >= history.length) return;
-        const targetId = history[targetIdx];
-        if (!notes.find((n) => n.id === targetId)) return;
-        navSkipRef.current = true;
-        navIdxRef.current = targetIdx;
-        if (appState === "editing") saveEdits();
-        setSelectedId(targetId);
-        setAppState("editing");
-        return;
-      }
-      // ⌘/ or Ctrl+/ — show keyboard shortcuts from any state.
-      // Safe while editing: it's a modifier combo, so plain "/" still types normally.
-      if ((e.metaKey || e.ctrlKey) && e.key === "/") {
-        e.preventDefault();
-        setShowHelp(true);
-        return;
-      }
+        case "overlayPick": {
+          e.preventDefault();
+          if (overlay === "taskMove") {
+            if (selectedId) applyTaskTag(selectedId, taskTagsSorted[taskMoveIndex]);
+          } else {
+            const pick = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "")[attachmentIndex];
+            setShowAttachments(false);
+            if (pick) openAttachment(pick.id);
+          }
+          return;
+        }
 
-      if (appState === "idle") {
-        // ⌘C / Ctrl+C copies the selected note (#231). With text selected the browser's own
-        // copy is left to run, so a partial selection copies exactly that.
-        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+        // --- Any mode -------------------------------------------------------------------
+        case "history": {
+          e.preventDefault();
+          // Notes deleted or discarded since they were visited are skipped over.
+          const moved = step(navRef.current, cmd.dir, (id) => notes.some((n) => n.id === id));
+          if (!moved) return;
+          navRef.current = moved.history;
+          if (appState === "editing") saveEdits();
+          if (appState === "substitute") setSubstituteSource(null);
+          setSelectedId(moved.target);
+          setAppState("editing");
+          return;
+        }
+        case "help": e.preventDefault(); setShowHelp(true); return;
+
+        // --- Idle -----------------------------------------------------------------------
+        case "copyNote": {
+          // With text selected the browser's own copy is left to run (#231).
           const note = notes.find((n) => n.id === selectedId);
           if (!note || window.getSelection()?.toString()) return;
           e.preventDefault();
@@ -1916,9 +1885,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             .then(() => showNotice("copied note"), () => showNotice("couldn't copy"));
           return;
         }
-        // ⇧⌘A / Ctrl+Shift+A selects the note's text and nothing around it — plain ⌘A would
-        // take the list pane and mode line too. Keyed by `code`, like the other ⇧⌘ chords.
-        if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "KeyA") {
+        case "selectAllNote": {
           const pane = document.querySelector<HTMLElement>('[data-testid="content-pane"]');
           if (!pane || !selectedId) return;
           e.preventDefault();
@@ -1929,94 +1896,38 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           sel?.addRange(range);
           return;
         }
-        // `m` / ⇧⌘M swap the rendered note for its raw Markdown, read-only (#12). The bare key
-        // exists because Chrome claims ⇧⌘M for its profile switcher. It must not fire as the
-        // second key of `t → m` or `d → m`, which the prefix handlers below own.
-        const prefixArmed = tPrefixArmed.current || dPrefixArmed.current ||
-          lPrefixArmed.current || rPrefixArmed.current;
-        if (
-          (e.code === "KeyM" && e.shiftKey && (e.metaKey || e.ctrlKey)) ||
-          (e.key === "m" && !e.metaKey && !e.ctrlKey && !e.altKey && !prefixArmed)
-        ) {
+        case "toggleSource": e.preventDefault(); setShowSource((prev) => !prev); return;
+        case "pin":
+        case "tagPin": {
           e.preventDefault();
-          setShowSource((prev) => !prev);
-          return;
-        }
-        // Every shortcut below is a bare key. Without this, ⌘C matched `c` and composed a
-        // note instead of copying, and ⌘P pinned on the way to the print dialog (#211).
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (e.key === "p" && !e.shiftKey) {
-          e.preventDefault();
-          if (selectedId) {
-            const updated = notes.find((n) => n.id === selectedId);
-            setNotes((prev) => prev.map((n) => n.id === selectedId ? { ...n, pinned: !n.pinned } : n));
-            if (uid && updated) trackWrite(`pin:${updated.id}`, () => setNotePinned(uid, updated.id, !updated.pinned));
-            if (updated) pushAction({ kind: "pin", noteId: updated.id, before: updated.pinned });
+          const updated = notes.find((n) => n.id === selectedId);
+          if (!updated) return;
+          if (cmd.type === "pin") {
+            setNotes((prev) => prev.map((n) => n.id === updated.id ? { ...n, pinned: !n.pinned } : n));
+            if (uid) trackWrite(`pin:${updated.id}`, () => setNotePinned(uid, updated.id, !updated.pinned));
+            pushAction({ kind: "pin", noteId: updated.id, before: updated.pinned });
+          } else {
+            setNotes((prev) => prev.map((n) => n.id === updated.id ? { ...n, tagPinned: !n.tagPinned } : n));
+            if (uid) trackWrite(`tagPin:${updated.id}`, () => setNoteTagPinned(uid, updated.id, !updated.tagPinned));
+            pushAction({ kind: "tagPin", noteId: updated.id, before: updated.tagPinned });
           }
           return;
         }
-        if (e.key === "P" && e.shiftKey) {
-          e.preventDefault();
-          if (selectedId) {
-            const updated = notes.find((n) => n.id === selectedId);
-            setNotes((prev) => prev.map((n) => n.id === selectedId ? { ...n, tagPinned: !n.tagPinned } : n));
-            if (uid && updated) trackWrite(`tagPin:${updated.id}`, () => setNoteTagPinned(uid, updated.id, !updated.tagPinned));
-            if (updated) pushAction({ kind: "tagPin", noteId: updated.id, before: updated.tagPinned });
-          }
-          return;
-        }
-        // Undo/redo covers actions on notes only — never text edits, which keep the
-        // textarea's native browser undo. Bound in idle alone for that reason (#117).
-        if (e.key === "z" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          undo();
-          return;
-        }
-        if (e.key === "Z" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          redo();
-          return;
-        }
-        // Export / import (#16). Shift+E is distinct from 'e' (edit) by e.key.
-        if (e.key === "E" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          exportNotes();
-          return;
-        }
-        if (e.key === "I" && e.shiftKey && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          importNotes();
-          return;
-        }
-        // 'c' composes in context: the new note inherits the active filter's tags, so it
-        // belongs to the list you are looking at and stays visible there (#99).
-        if (e.key === "c" && !e.shiftKey) {
-          e.preventDefault();
-          createNote(inheritedTags(activeFilter));
-          return;
-        }
+        case "undo": e.preventDefault(); undo(); return;
+        case "redo": e.preventDefault(); redo(); return;
+        case "export": e.preventDefault(); exportNotes(); return;
+        case "import": e.preventDefault(); importNotes(); return;
+        // `c` composes in context: the new note inherits the active filter's tags (#99).
+        case "compose": e.preventDefault(); createNote(inheritedTags(activeFilter)); return;
         // Shift+C composes clean: drop the filter, start a blank note (#100).
-        if (e.key === "C" && e.shiftKey) {
+        case "composeClean":
           e.preventDefault();
           setActiveFilter("");
           setFilterQuery("");
           createNote([]);
           return;
-        }
-        // `e` only, never Enter. Enter is the reflex key — after j/k, after a search, after
-        // anything — and in editing every bare key types instead of commanding, so landing
-        // there unintentionally reads as the keyboard having died. It is also the key most
-        // likely to be struck with text selected, where it replaces the selection (#155).
-        // `i` is the Vim insert alias for `e` (#217). It yields while a prefix chord is armed
-        // so `t i` still applies #tasks-inbox.
-        if (e.key === "e" || (e.key === "i" && !prefixArmed)) {
-          e.preventDefault();
-          if (selectedId) enterEditing(selectedId);
-          return;
-        }
-        // `o` opens the note's attachment (#259): at once when there is one, through a list
-        // when there are several. Yields to a pending prefix chord like `i` above.
-        if (e.key === "o" && !prefixArmed && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        case "edit": e.preventDefault(); if (selectedId) enterEditing(selectedId); return;
+        case "openAttachment": {
           e.preventDefault();
           const found = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "");
           if (found.length === 0) showNotice("no attachments");
@@ -2024,54 +1935,17 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           else { setAttachmentIndex(0); setShowAttachments(true); }
           return;
         }
-        if (e.key === "j" || e.key === "ArrowDown") {
+        case "next":
+        case "prev": {
           e.preventDefault();
           const idx = navigable.findIndex((n) => n.id === selectedId);
-          if (idx < navigable.length - 1) {
-            setSelectedId(navigable[idx + 1].id);
-          }
+          const target = navigable[idx + (cmd.type === "next" ? 1 : -1)];
+          if (idx >= 0 && target) setSelectedId(target.id);
+          else if (idx < 0 && cmd.type === "next" && navigable[0]) setSelectedId(navigable[0].id);
           return;
         }
-        if (e.key === "k" || e.key === "ArrowUp") {
-          e.preventDefault();
-          const idx = navigable.findIndex((n) => n.id === selectedId);
-          if (idx > 0) {
-            setSelectedId(navigable[idx - 1].id);
-          }
-          return;
-        }
-        if (e.key === "/") {
-          e.preventDefault();
-          setAppState("search");
-          return;
-        }
-        if (tPrefixArmed.current) {
-          tPrefixArmed.current = false;
-          if (tPrefixTimer.current) { clearTimeout(tPrefixTimer.current); tPrefixTimer.current = null; }
-          if (e.key === "m") {
-            e.preventDefault();
-            setTaskMoveIndex(0);
-            setShowTaskMove(true);
-            return;
-          }
-          const tagMap: Record<string, string> = { i: "#tasks-inbox", t: "#tasks-today", n: "#tasks-nearterm", l: "#tasks-longterm", d: "#tasks-done" };
-          const tag = tagMap[e.key];
-          if (tag) {
-            e.preventDefault();
-            setActiveFilter(tag);
-            setFilterQuery(tag);
-            // select first matching note
-            const match = sortNotes(notes).find((n) => new RegExp(`(?:^|\\s)${tag}(?:\\s|$)`, "i").test(n.content));
-            if (match) setSelectedId(match.id);
-          }
-          return;
-        }
-        if (e.key === "?") {
-          e.preventDefault();
-          setShowHelp(true);
-          return;
-        }
-        if (isArchiveKey(e)) {
+        case "search": e.preventDefault(); setAppState("search"); return;
+        case "archive": {
           e.preventDefault();
           const toArchive = notes.find((n) => n.id === selectedId);
           // On an archived note Shift+Y unarchives: never a second tag (#67), and an
@@ -2101,146 +1975,83 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           }
           return;
         }
-        if (e.key === "D") {
+        case "donate": e.preventDefault(); window.open("https://notedude.app#donate", "_blank"); return;
+        case "armPrefix":
           e.preventDefault();
-          // Disarm a pending d, or d → Shift+D → d would open the donate page and then delete.
-          dPrefixArmed.current = false;
-          if (dPrefixTimer.current) { clearTimeout(dPrefixTimer.current); dPrefixTimer.current = null; }
-          window.open("https://notedude.app#donate", "_blank");
+          armPrefix(cmd.prefix);
           return;
-        }
-        if (e.key === "t") {
+        case "cancelPrefix": e.preventDefault(); return;
+        case "taskFilter": {
           e.preventDefault();
-          tPrefixArmed.current = true;
-          tPrefixTimer.current = setTimeout(() => { tPrefixArmed.current = false; tPrefixTimer.current = null; }, 1500);
+          setActiveFilter(cmd.tag);
+          setFilterQuery(cmd.tag);
+          const match = sortNotes(notes).find((n) => new RegExp(`(?:^|\\s)${cmd.tag}(?:\\s|$)`, "i").test(n.content));
+          if (match) setSelectedId(match.id);
           return;
         }
-        if (dPrefixArmed.current) {
-          dPrefixArmed.current = false;
-          if (dPrefixTimer.current) { clearTimeout(dPrefixTimer.current); dPrefixTimer.current = null; }
-          if (e.key === "d") {
-            e.preventDefault();
-            // Any note, but never straight away: the confirmation dialog is the gate (#195).
-            const toDelete = notes.find((n) => n.id === selectedId);
-            if (toDelete) setDeleteCandidate(toDelete);
-          } else if (e.key === "m") {
-            e.preventDefault();
-            setDarkMode((prev) => {
-              const next = !prev;
-              localStorage.setItem("theme", next ? "dark" : "light");
-              return next;
-            });
-          }
-          return;
-        }
-        if (e.key === "d") {
+        case "openTaskMove": e.preventDefault(); setTaskMoveIndex(0); setShowTaskMove(true); return;
+        case "requestDelete": {
           e.preventDefault();
-          dPrefixArmed.current = true;
-          dPrefixTimer.current = setTimeout(() => { dPrefixArmed.current = false; dPrefixTimer.current = null; }, 1500);
+          // Any note, but never straight away: the confirmation dialog is the gate (#195).
+          const toDelete = notes.find((n) => n.id === selectedId);
+          if (toDelete) setDeleteCandidate(toDelete);
           return;
         }
-        if (lPrefixArmed.current) {
-          lPrefixArmed.current = false;
-          if (lPrefixTimer.current) { clearTimeout(lPrefixTimer.current); lPrefixTimer.current = null; }
-          if (e.key === "l") {
-            e.preventDefault();
-            onLogout?.();
-          }
-          return;
-        }
-        if (e.key === "l") {
+        case "toggleTheme":
           e.preventDefault();
-          lPrefixArmed.current = true;
-          lPrefixTimer.current = setTimeout(() => { lPrefixArmed.current = false; lPrefixTimer.current = null; }, 1500);
+          setDarkMode((prev) => {
+            const next = !prev;
+            localStorage.setItem("theme", next ? "dark" : "light");
+            return next;
+          });
           return;
-        }
-        if (rPrefixArmed.current) {
-          rPrefixArmed.current = false;
-          if (rPrefixTimer.current) { clearTimeout(rPrefixTimer.current); rPrefixTimer.current = null; }
-          if (e.key === "r") {
-            e.preventDefault();
-            window.open("mailto:issues20260531@notedude.app", "_blank");
-          }
-          return;
-        }
-        if (e.key === "r") {
+        case "logout": e.preventDefault(); onLogout?.(); return;
+        case "reportIssue": e.preventDefault(); window.open("mailto:issues20260531@notedude.app", "_blank"); return;
+        case "escape": e.preventDefault(); lastEscRef.current = Date.now(); return;
+        case "clearFilter":
           e.preventDefault();
-          rPrefixArmed.current = true;
-          rPrefixTimer.current = setTimeout(() => { rPrefixArmed.current = false; rPrefixTimer.current = null; }, 1500);
+          setActiveFilter("");
+          setFilterQuery("");
+          lastEscRef.current = 0;
+          if (appState === "search") setAppState("idle");
           return;
-        }
-        if (e.key === "Escape") {
+        case "selectNth": {
+          if (navigable.length === 0) return;
           e.preventDefault();
-          const now = Date.now();
-          if (now - lastEscRef.current < 500) {
-            setActiveFilter("");
-            setFilterQuery("");
-            lastEscRef.current = 0;
-          } else {
-            lastEscRef.current = now;
-          }
-          return;
-        }
-        if (e.key >= "1" && e.key <= "9" && navigable.length > 0) {
-          e.preventDefault();
-          const idx = e.key === "9" ? navigable.length - 1 : Math.min(Number(e.key) - 1, navigable.length - 1);
+          const idx = cmd.n === 9 ? navigable.length - 1 : Math.min(cmd.n - 1, navigable.length - 1);
           setSelectedId(navigable[idx].id);
           return;
         }
-      }
 
-      if (appState === "editing") {
-        if (showEditorTagDropdown && editorFilteredTags.length > 0) {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setEditorTagIndex((prev) => Math.min(prev + 1, editorFilteredTags.length - 1));
-            return;
-          }
-          if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setEditorTagIndex((prev) => Math.max(prev - 1, -1));
-            return;
-          }
-          if (e.key === "Enter" && editorTagIndex >= 0) {
-            e.preventDefault();
-            insertEditorTag(editorFilteredTags[editorTagIndex].tag);
-            return;
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            setEditorTagDismissed(true);
-            setEditorTagIndex(-1);
-            return;
-          }
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          saveEdits();
-          return;
-        }
-        // A textarea opened fresh has no ⌘Z history of its own, so the edit made before it
-        // was last closed could only be undone from idle with z (#212). Until the user types
-        // here, ⌘Z / ⇧⌘Z step through the app's history instead — but only through this
-        // note's text edits, never another note's pin or archive.
-        if (e.code === "KeyZ" && (e.metaKey || e.ctrlKey) && !e.altKey && !editorHasHistoryRef.current) {
-          const stack = e.shiftKey ? redoStackRef.current : undoStackRef.current;
+        // --- Editing --------------------------------------------------------------------
+        case "editorTagNext": e.preventDefault(); setEditorTagIndex((prev) => Math.min(prev + 1, editorFilteredTags.length - 1)); return;
+        case "editorTagPrev": e.preventDefault(); setEditorTagIndex((prev) => Math.max(prev - 1, -1)); return;
+        case "editorTagPick": e.preventDefault(); insertEditorTag(editorFilteredTags[editorTagIndex].tag); return;
+        case "editorTagDismiss": e.preventDefault(); setEditorTagDismissed(true); setEditorTagIndex(-1); return;
+        case "exitEditing": e.preventDefault(); saveEdits(); return;
+        case "appUndo": {
+          // Until the user types in a freshly opened textarea, ⌘Z / ⇧⌘Z step the app's
+          // history, but only through this note's text edits (#212).
+          const stack = cmd.redo ? redoStackRef.current : undoStackRef.current;
           const top = stack[stack.length - 1];
           if (top?.kind === "edit" && top.noteId === selectedId) {
             e.preventDefault();
-            if (e.shiftKey) redo(); else undo();
+            if (cmd.redo) redo(); else undo();
           }
           return;
         }
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-          e.preventDefault();
-          saveEdits();
+        case "heading":
+        case "body":
+        case "task":
+        case "list":
+        case "attach":
+        case "continueList":
+          applyMarkdownShortcut(e, cmd);
           return;
-        }
-        if (applyMarkdownShortcut(e)) return;
-        // Off a list line, Tab types a literal tab (for ASCII tables) instead of moving
-        // focus. Cmd+Tab and Ctrl+Tab belong to the OS and browser and never reach the page;
-        // Esc still leaves the editor, so this is not a focus trap (#175).
-        if (e.key === "Tab" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        case "indent": {
+          if (applyMarkdownShortcut(e, cmd) || cmd.dir < 0) return;
+          // Off a list line, Tab types a literal tab (for ASCII tables) instead of moving
+          // focus. Esc still leaves the editor, so this is not a focus trap (#175).
           const ta = editorRef.current;
           if (ta && document.activeElement === ta) {
             e.preventDefault();
@@ -2253,38 +2064,16 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           }
           return;
         }
-      }
 
-      if (appState === "search") {
-        if (showTagDropdown && filteredTags.length > 0) {
-          // A chord, not a letter: the search input has focus in this state, so anything
-          // typeable goes into the query instead of reaching here.
-          if (e.key === "Backspace" && e.shiftKey && selectedTagIndex >= 0) {
-            e.preventDefault();
-            openSubstitute(filteredTags[selectedTagIndex].tag);
-            return;
-          }
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setSelectedTagIndex((prev) => {
-              if (e.key === "ArrowDown") return Math.min(prev + 1, filteredTags.length - 1);
-              return Math.max(prev - 1, -1);
-            });
-            return;
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            setTagDropdownDismissed(true);
-            setSelectedTagIndex(-1);
-            return;
-          }
-          if (e.key === "Enter" && selectedTagIndex >= 0) {
-            e.preventDefault();
-            insertTag(filteredTags[selectedTagIndex].tag);
-            return;
-          }
-        }
-        if (e.key === "Enter") {
+        // --- Search ---------------------------------------------------------------------
+        case "openSubstitute": e.preventDefault(); openSubstitute(filteredTags[selectedTagIndex].tag); return;
+        case "searchTagMove":
+          e.preventDefault();
+          setSelectedTagIndex((prev) => cmd.dir > 0 ? Math.min(prev + 1, filteredTags.length - 1) : Math.max(prev - 1, -1));
+          return;
+        case "searchTagDismiss": e.preventDefault(); setTagDropdownDismissed(true); setSelectedTagIndex(-1); return;
+        case "searchTagInsert": e.preventDefault(); insertTag(filteredTags[selectedTagIndex].tag); return;
+        case "applyFilter": {
           e.preventDefault();
           const tags = (filterQuery.match(/#[\w-]+/g) ?? []).map((t) => t.toLowerCase());
           tags.forEach(recordSearchTag);
@@ -2292,50 +2081,27 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           setAppState("idle");
           return;
         }
-        if (e.key === "Escape") {
+        case "keepFilter":
           e.preventDefault();
-          const now = Date.now();
-          if (now - lastEscRef.current < 500) {
-            setActiveFilter("");
-            setFilterQuery("");
-            lastEscRef.current = 0;
-          } else {
-            lastEscRef.current = now;
-            setActiveFilter(filterQuery);
-          }
+          lastEscRef.current = Date.now();
+          setActiveFilter(filterQuery);
           setAppState("idle");
           return;
-        }
-      }
 
-      if (appState === "substitute") {
-        if (e.key === "Escape") {
+        // --- Tag substitution -----------------------------------------------------------
+        case "cancelSubstitute": e.preventDefault(); cancelSubstitute(); return;
+        case "substituteTagMove":
           e.preventDefault();
-          cancelSubstitute();
+          setSelectedTagIndex((prev) => cmd.dir > 0 ? Math.min(prev + 1, filteredTags.length - 1) : Math.max(prev - 1, -1));
           return;
-        }
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        case "substituteFill":
+          // A highlighted row fills the target in rather than committing, matching Enter on
+          // the search dropdown. Committing takes a second, deliberate Enter.
           e.preventDefault();
-          setSelectedTagIndex((prev) => {
-            if (e.key === "ArrowDown") return Math.min(prev + 1, filteredTags.length - 1);
-            return Math.max(prev - 1, -1);
-          });
+          setFilterQuery(filteredTags[selectedTagIndex].tag);
+          setSelectedTagIndex(-1);
           return;
-        }
-        if (e.key === "Enter") {
-          e.preventDefault();
-          // A highlighted row fills the target in rather than committing, matching what
-          // Enter does on the search dropdown. Committing takes a second, deliberate Enter.
-          if (selectedTagIndex >= 0) {
-            setFilterQuery(filteredTags[selectedTagIndex].tag);
-            setSelectedTagIndex(-1);
-            return;
-          }
-          applySubstitution();
-          return;
-        }
-        // Everything else is typing, and belongs to the input that already has focus.
-        return;
+        case "applySubstitution": e.preventDefault(); applySubstitution(); return;
       }
     }
 
