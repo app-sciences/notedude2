@@ -10,6 +10,10 @@ const NARROW = { width: 390, height: 844 };
 const WIDE = { width: 1280, height: 800 };
 
 test.describe("Mobile Support", () => {
+  // Phones deliver touch: taps below use .tap(), which arrives with pointerType "touch".
+  // A .click() is a mouse click, as from a narrow desktop window (#327).
+  test.use({ hasTouch: true });
+
   test("mobile user-agent reaches the login page instead of a block message", async ({
     browser,
   }) => {
@@ -42,7 +46,7 @@ test.describe("Mobile Support", () => {
     await page.goto("/test");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
-    await page.getByTestId("note-item").first().click();
+    await page.getByTestId("note-item").first().tap();
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
     await expect(page.getByTestId("content-pane").getByRole("textbox")).toBeVisible();
     await expect(page.getByTestId("content-pane").getByRole("textbox")).toBeFocused();
@@ -63,7 +67,7 @@ test.describe("Mobile Support", () => {
     await page.goto("/test");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
-    await page.getByTestId("note-item").first().click();
+    await page.getByTestId("note-item").first().tap();
     await expect(page.getByTestId("content-pane")).toBeVisible();
     await expect(page.getByTestId("list-pane")).toBeHidden();
 
@@ -91,7 +95,7 @@ test.describe("Mobile Support", () => {
     await page.setViewportSize(NARROW);
     await page.goto("/test");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
-    await page.getByTestId("note-item").first().click();
+    await page.getByTestId("note-item").first().tap();
     await expect(page.getByTestId("mobile-back")).toContainText("$ cd ..");
   });
 

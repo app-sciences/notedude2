@@ -98,7 +98,7 @@ test.describe("Attaching", () => {
   test("Shift+Cmd+A does the same", async ({ page }) => {
     await startNote(page, "");
     const chooser = page.waitForEvent("filechooser");
-    await page.keyboard.press("Meta+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
     await chooser;
   });
 

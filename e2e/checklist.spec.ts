@@ -25,9 +25,9 @@ async function composeNote(page: Page, content: string) {
 test.describe("checklist shortcuts", () => {
   test("⇧⌘L adds an unchecked box, and again removes the checklist", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyL");
     await expect(editor(page)).toHaveValue("- [ ] milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyL");
     await expect(editor(page)).toHaveValue("milk");
   });
 
@@ -39,45 +39,45 @@ test.describe("checklist shortcuts", () => {
 
   test("⇧⌘T is the same action where the browser lets the page have it", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyT");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyT");
     await expect(editor(page)).toHaveValue("- [ ] milk");
   });
 
   test("⇧⌘D marks done, and again unticks", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyD");
     await expect(editor(page)).toHaveValue("- [x] milk");
-    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyD");
     await expect(editor(page)).toHaveValue("- [ ] milk");
   });
 
   test("⇧⌘I marks in progress, and again unticks", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyI");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyI");
     await expect(editor(page)).toHaveValue("- [/] milk");
-    await page.keyboard.press("Meta+Shift+KeyI");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyI");
     await expect(editor(page)).toHaveValue("- [ ] milk");
   });
 
   test("states move between each other directly", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyI");
-    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyI");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyD");
     await expect(editor(page)).toHaveValue("- [x] milk");
-    await page.keyboard.press("Meta+Shift+KeyI");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyI");
     await expect(editor(page)).toHaveValue("- [/] milk");
   });
 
   test("a selection across lines sets them all", async ({ page }) => {
     await composeNote(page, "a\nb\nc");
     await editor(page).press("ControlOrMeta+a");
-    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyD");
     await expect(editor(page)).toHaveValue("- [x] a\n- [x] b\n- [x] c");
   });
 
   test("Enter on a checklist item opens a fresh unchecked one", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyD");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyD");
     await editor(page).press("End");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toHaveValue("- [x] milk\n- [ ] ");
@@ -87,7 +87,7 @@ test.describe("checklist shortcuts", () => {
 
   test("the caret stays after the text, so typing goes on where it left off", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+KeyL");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyL");
     await page.keyboard.type(" and eggs");
     await expect(editor(page)).toHaveValue("- [ ] milk and eggs");
   });

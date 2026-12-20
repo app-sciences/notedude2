@@ -44,7 +44,7 @@ async function composeNote(page: Page, content: string) {
 test.describe("copying a note", () => {
   const NOTE = "# Groceries\n* milk\n**eggs** #tasks-today";
 
-  for (const combo of ["Meta+c", "Control+c"]) {
+  for (const combo of ["ControlOrMeta+c", "Control+c"]) {
     test(`${combo} copies the whole note, exactly as stored`, async ({ page }) => {
       await composeNote(page, NOTE);
       const count = await rows(page).count();
@@ -70,7 +70,7 @@ test.describe("copying a note", () => {
       sel.addRange(range);
     });
 
-    await page.keyboard.press("Meta+c");
+    await page.keyboard.press("ControlOrMeta+c");
 
     await expect(app(page)).toHaveAttribute("data-state", "idle");
     await expect(rows(page)).toHaveCount(count);
@@ -86,13 +86,13 @@ test.describe("copying a note", () => {
         value: { writeText: async () => { throw new Error("denied"); } },
       });
     });
-    await page.keyboard.press("Meta+c");
+    await page.keyboard.press("ControlOrMeta+c");
     await expect(modeLine(page)).toContainText("couldn't copy");
   });
 
   test("bare-key shortcuts do not fire under ⌘ or Ctrl", async ({ page }) => {
     const count = await rows(page).count();
-    for (const combo of ["Meta+p", "Control+p", "Meta+e", "Control+e"]) {
+    for (const combo of ["ControlOrMeta+p", "Control+p", "ControlOrMeta+e", "Control+e"]) {
       await page.keyboard.press(combo);
     }
     await expect(app(page)).toHaveAttribute("data-state", "idle");

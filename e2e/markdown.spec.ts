@@ -38,9 +38,9 @@ async function commit(page: Page) {
 test.describe("heading shortcuts", () => {
   test("⌥⌘1 / ⌥⌘2 / ⌥⌘3 write the three heading levels", async ({ page }) => {
     for (const [combo, prefix] of [
-      ["Meta+Alt+Digit1", "# "],
-      ["Meta+Alt+Digit2", "## "],
-      ["Meta+Alt+Digit3", "### "],
+      ["ControlOrMeta+Alt+Digit1", "# "],
+      ["ControlOrMeta+Alt+Digit2", "## "],
+      ["ControlOrMeta+Alt+Digit3", "### "],
     ] as const) {
       await composeNote(page, "Groceries");
       await page.keyboard.press(combo);
@@ -51,22 +51,22 @@ test.describe("heading shortcuts", () => {
 
   test("pressing the same level twice returns the line to body", async ({ page }) => {
     await composeNote(page, "Groceries");
-    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit2");
     await expect(editor(page)).toHaveValue("## Groceries");
-    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit2");
     await expect(editor(page)).toHaveValue("Groceries");
   });
 
   test("a different level replaces rather than stacking", async ({ page }) => {
     await composeNote(page, "Groceries");
-    await page.keyboard.press("Meta+Alt+Digit2");
-    await page.keyboard.press("Meta+Alt+Digit1");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit2");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit1");
     await expect(editor(page)).toHaveValue("# Groceries");
   });
 
   test("the old Shift heading combos no longer format (macOS owns ⇧⌘3, Chrome owns ⇧⌘H/J/B)", async ({ page }) => {
     await composeNote(page, "Groceries");
-    for (const combo of ["Meta+Shift+KeyH", "Meta+Shift+KeyJ", "Meta+Shift+KeyB", "Meta+Shift+Digit1"]) {
+    for (const combo of ["ControlOrMeta+Shift+KeyH", "ControlOrMeta+Shift+KeyJ", "ControlOrMeta+Shift+KeyB", "ControlOrMeta+Shift+Digit1"]) {
       await page.keyboard.press(combo);
       await expect(editor(page)).toHaveValue("Groceries");
     }
@@ -74,15 +74,15 @@ test.describe("heading shortcuts", () => {
 
   test("⌥⌘0 strips the heading", async ({ page }) => {
     await composeNote(page, "Groceries");
-    await page.keyboard.press("Meta+Alt+Digit3");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit3");
     await expect(editor(page)).toHaveValue("### Groceries");
-    await page.keyboard.press("Meta+Alt+Digit0");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit0");
     await expect(editor(page)).toHaveValue("Groceries");
   });
 
   test("the caret stays with the text, so typing continues where it left off", async ({ page }) => {
     await composeNote(page, "Grocer");
-    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.keyboard.press("ControlOrMeta+Alt+Digit2");
     await page.keyboard.type("ies");
     await expect(editor(page)).toHaveValue("## Groceries");
   });
@@ -119,9 +119,9 @@ test.describe("heading shortcuts", () => {
 test.describe("list shortcuts", () => {
   test("⇧⌘7 / ⇧⌘8 / ⇧⌘9 write the three markers", async ({ page }) => {
     for (const [combo, prefix] of [
-      ["Meta+Shift+Digit7", "* "],
-      ["Meta+Shift+Digit8", "- "],
-      ["Meta+Shift+Digit9", "1. "],
+      ["ControlOrMeta+Shift+Digit7", "* "],
+      ["ControlOrMeta+Shift+Digit8", "- "],
+      ["ControlOrMeta+Shift+Digit9", "1. "],
     ] as const) {
       await composeNote(page, "milk");
       await page.keyboard.press(combo);
@@ -132,15 +132,15 @@ test.describe("list shortcuts", () => {
 
   test("pressing the same marker twice removes it", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("ControlOrMeta+Shift+Digit7");
     await expect(editor(page)).toHaveValue("* milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("ControlOrMeta+Shift+Digit7");
     await expect(editor(page)).toHaveValue("milk");
   });
 
   test("Enter opens the next item, and Enter on an empty one ends the list", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("ControlOrMeta+Shift+Digit7");
     await page.keyboard.press("Enter");
     await expect(editor(page)).toHaveValue("* milk\n* ");
     await page.keyboard.type("eggs");
@@ -152,7 +152,7 @@ test.describe("list shortcuts", () => {
 
   test("a numbered list increments as you go", async ({ page }) => {
     await composeNote(page, "first");
-    await page.keyboard.press("Meta+Shift+Digit9");
+    await page.keyboard.press("ControlOrMeta+Shift+Digit9");
     await page.keyboard.press("Enter");
     await page.keyboard.type("second");
     await page.keyboard.press("Enter");
@@ -162,7 +162,7 @@ test.describe("list shortcuts", () => {
 
   test("Tab indents a list item and Shift+Tab brings it back", async ({ page }) => {
     await composeNote(page, "milk");
-    await page.keyboard.press("Meta+Shift+Digit7");
+    await page.keyboard.press("ControlOrMeta+Shift+Digit7");
     await page.keyboard.press("Tab");
     await expect(editor(page)).toHaveValue("  * milk");
     await page.keyboard.press("Shift+Tab");

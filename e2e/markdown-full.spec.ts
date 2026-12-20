@@ -117,7 +117,7 @@ test.describe("raw source view", () => {
 
   test("⇧⌘M toggles it too", async ({ page }) => {
     await showNote(page, SRC);
-    await page.keyboard.press("Meta+Shift+KeyM");
+    await page.keyboard.press("ControlOrMeta+Shift+KeyM");
     await expect(pane(page).getByTestId("note-source")).toBeVisible();
   });
 

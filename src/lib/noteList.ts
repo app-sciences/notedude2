@@ -50,3 +50,34 @@ export function getHashTokenBeforeCursor(text: string, cursorPos: number): strin
   const match = before.match(/#[\w-]*$/);
   return match ? match[0] : null;
 }
+
+/**
+ * The `updatedAt` to keep when a snapshot's copy of a note arrives (#122). Firestore's
+ * `serverTimestamps: "estimate"` has whole-second precision, so while a write is pending the
+ * estimate can read earlier than the local clock that made the write, and the note would sort
+ * below one acked a moment before it. A pending copy therefore never moves the note backwards;
+ * an acked copy carries the server's timestamp, which is the truth.
+ */
+export function pendingSafeUpdatedAt(
+  localUpdatedAt: number | undefined,
+  remote: { updatedAt: number; pendingWrite?: boolean },
+): number {
+  if (!remote.pendingWrite || localUpdatedAt === undefined) return remote.updatedAt;
+  return Math.max(localUpdatedAt, remote.updatedAt);
+}
+
+/**
+ * Whether a note matches a search / filter query: every word must appear, and a `#tag` word
+ * must appear as a whole tag. An empty query matches everything.
+ */
+export function noteMatchesQuery(content: string, query: string): boolean {
+  if (!query.trim()) return true;
+  const lower = content.toLowerCase();
+  return query.trim().split(/\s+/).every((part) => {
+    if (part.startsWith("#")) {
+      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`${escaped}(?=[\\s,.]|$)`, "i").test(content);
+    }
+    return lower.includes(part.toLowerCase());
+  });
+}
