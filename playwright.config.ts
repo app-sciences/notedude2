@@ -50,13 +50,15 @@ export default defineConfig({
           port: 3001,
           reuseExistingServer: false,
           timeout: 300_000,
-          env: { NEXT_PUBLIC_USE_FIREBASE_EMULATOR: "true" },
+          // Topics (#345) is built in only here: the emulator suite exercises it, and every
+          // other build (including all deployed ones) leaves it out.
+          env: { NEXT_PUBLIC_USE_FIREBASE_EMULATOR: "true", NEXT_PUBLIC_TOPICS: "true" },
         }
       : {
           command: "npm run dev -- -p 3001",
           port: 3001,
           reuseExistingServer: true,
-          env: { NEXT_PUBLIC_USE_FIREBASE_EMULATOR: "true" },
+          env: { NEXT_PUBLIC_USE_FIREBASE_EMULATOR: "true", NEXT_PUBLIC_TOPICS: "true" },
         }
     : isCI
       ? {
@@ -75,11 +77,11 @@ export default defineConfig({
   projects: analyticsOn
     ? [{ name: "analytics-on", testMatch: ["**/analytics-on.spec.ts"], use: { browserName: "chromium" } }]
     : useEmulator
-    ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts"], use: { browserName: "chromium" } }]
+    ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/topics.spec.ts"], use: { browserName: "chromium" } }]
     : [
         {
           name: "chromium",
-          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/analytics-on.spec.ts"],
+          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/analytics-on.spec.ts", "**/topics.spec.ts"],
           use: { browserName: "chromium" },
         },
       ],

@@ -370,6 +370,89 @@ test("Shift+D during a pending d cancels the chord instead of opening the donate
 });
 
 // ---------------------------------------------------------------------------------------
+// Topics mode (#345; spec: Topics mode). Only in builds with NEXT_PUBLIC_TOPICS, for a
+// signed-in account: `topics` is "off" otherwise, which is also the default.
+
+/** Idle while the Notes list shows and Topics is available: the two switch keys join. */
+const IDLE_TOPICS_AVAILABLE: Table = { ...IDLE, "Shift+N": "showNotes", "Shift+T": "showTopics" };
+
+/** Idle while the Topics list shows. Note-only keys are gone; the page cursor and source keys join. */
+const IDLE_TOPICS_LIST: Table = (() => {
+  const noteOnly = new Set<CommandType>([
+    "edit", "copyNote", "selectAllNote", "pin", "tagPin", "archive", "undo", "redo",
+    "openAttachment", "toggleSource",
+  ]);
+  const t: Table = Object.fromEntries(Object.entries(IDLE_TOPICS_AVAILABLE).filter(([, v]) => !noteOnly.has(v)));
+  return { ...t, "Shift+J": "lineNext", "Shift+K": "linePrev", O: "openSource", "Shift+O": "toggleTopics" };
+})();
+
+test("Topics off (the default): Shift+N, Shift+T, Shift+J, Shift+K and Shift+O do nothing", () => {
+  for (const k of ["Shift+N", "Shift+T", "Shift+J", "Shift+K", "Shift+O"]) {
+    assert.equal(type(state(), k), null, k);
+    assert.equal(type(state({ topics: "off" }), k), null, k);
+  }
+  assertTable(state({ topics: "off" }), IDLE, "idle, Topics off");
+});
+
+test("Topics available, Notes list: only Shift+N and Shift+T are added", () => {
+  assertTable(state({ topics: "notes" }), IDLE_TOPICS_AVAILABLE, "idle, Notes list");
+});
+
+test("Topics list: note-only keys do nothing; Shift+J / Shift+K, o and Shift+O are bound", () => {
+  assertTable(state({ topics: "topics" }), IDLE_TOPICS_LIST, "idle, Topics list");
+  assertTable(
+    state({ topics: "topics", escPending: true }),
+    { ...IDLE_TOPICS_LIST, Escape: "clearFilter", "Shift+Escape": "clearFilter" },
+    "idle, Topics list, Esc pending",
+  );
+});
+
+test("Topics list: t then m and d then d cancel (no note to move or delete); the other chords work", () => {
+  const topicsChords: typeof CHORDS = {
+    t: { I: "taskFilter", T: "taskFilter", N: "taskFilter", L: "taskFilter", D: "taskFilter" },
+    d: { M: "toggleTheme" },
+    l: { L: "logout" },
+    r: { R: "reportIssue" },
+  };
+  for (const prefix of ["t", "d", "l", "r"] as const) {
+    const s = state({ topics: "topics", prefix });
+    for (const e of ALL_KEYS) {
+      if (e.metaKey || e.ctrlKey || e.altKey) continue;
+      const got = type(s, e);
+      assert.equal(got, topicsChords[prefix][sig(e)] ?? "cancelPrefix", `Topics list: ${prefix} then ${sig(e)}`);
+    }
+  }
+});
+
+test("Topics keys never reach the editor, the search box or the substitution prompt", () => {
+  const variants: Partial<KeyState>[] = [
+    { mode: "editing" }, { mode: "editing", editorHasHistory: true },
+    { mode: "editing", editorDropdown: { open: true, highlighted: true } },
+    { mode: "search" }, { mode: "search", escPending: true },
+    { mode: "search", searchDropdown: { open: true, highlighted: true } },
+    { mode: "substitute" }, { mode: "substitute", searchDropdown: { open: true, highlighted: true } },
+  ];
+  for (const topics of ["notes", "topics"] as const) for (const v of variants) for (const e of ALL_KEYS) {
+    assert.deepEqual(resolveKey(state({ ...v, topics }), e), resolveKey(state(v), e), `${JSON.stringify(v)} ${topics} ${sig(e)}`);
+  }
+});
+
+test("Caps Lock: N, T, J, K and O without Shift never switch lists or move the cursor", () => {
+  for (const topics of ["notes", "topics"] as const) for (const k of ["N", "T", "J", "K", "O"]) {
+    const got = type(state({ topics }), { key: k, code: `Key${k}`, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false });
+    assert.equal(got, null, `${topics} ${k}`);
+  }
+});
+
+test("the turn-Topics-off confirmation accepts only Enter and Esc and swallows everything else", () => {
+  const s = state({ topics: "topics", overlay: "topicsOff" });
+  for (const e of ALL_KEYS) {
+    const want = e.key === "Enter" ? "confirmTopicsOff" : e.key === "Escape" ? "cancelTopicsOff" : "swallow";
+    assert.equal(type(s, e), want, sig(e));
+  }
+});
+
+// ---------------------------------------------------------------------------------------
 // Rules that cut across the table
 
 test("Caps Lock: Y without Shift still archives; other capitals without Shift do nothing (#232, #295)", () => {
@@ -477,6 +560,7 @@ test("every command reachable from every state leaves the app in the mode the sp
     { searchDropdown: { open: true, highlighted: true } }, { searchDropdown: { open: true, highlighted: false } },
     { editorDropdown: { open: true, highlighted: true } }, { editorHasHistory: true },
     { overlay: "help" }, { overlay: "deleteConfirm" }, { overlay: "taskMove" }, { overlay: "attachments" },
+    { overlay: "topicsOff" }, { topics: "notes" }, { topics: "topics" }, { topics: "topics", prefix: "t" },
   ];
   let checked = 0;
   for (const mode of MODES) for (const v of variants) for (const e of ALL_KEYS) {
@@ -519,6 +603,7 @@ test("an existing note becomes editable only with e or i: no other key enters Ed
     {}, { escPending: true }, { prefix: "t" }, { prefix: "d" }, { prefix: "l" }, { prefix: "r" },
     { searchDropdown: { open: true, highlighted: true } }, { searchDropdown: { open: true, highlighted: false } },
     { overlay: "help" }, { overlay: "deleteConfirm" }, { overlay: "taskMove" }, { overlay: "attachments" },
+    { overlay: "topicsOff" }, { topics: "notes" }, { topics: "topics" },
   ];
   const entered = new Map<string, Set<string>>();
   for (const mode of ["idle", "search", "substitute"] as Mode[]) for (const v of variants) for (const e of ALL_KEYS) {

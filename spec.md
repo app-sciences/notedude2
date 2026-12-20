@@ -271,6 +271,8 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
 | `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
 | `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. Always lands on the target in Idle; an open edit is saved first (#327, #328). See **Navigation history** |
+| `Shift+N` / `Shift+T` | IS   | Topics builds only: show the Notes / Topics list. See **Topics mode** |
+| `Shift+J` / `Shift+K`, `o`, `Shift+O` | IS, Topics list | Topics builds only: move through a topic page's sources, open one, turn Topics on or off. See **Topics mode** |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -1313,6 +1315,12 @@ Notes live at `users/{userId}/notes/{noteId}`.
   - `pinned` and `tagPinned` are booleans; `createdAt` is a number; `updatedAt` is a timestamp or number.
 - Writes that include unknown fields or oversized content are rejected with `permission-denied`.
 
+Topics data (#344) lives beside the notes, under `users/{userId}/`:
+- `topics/{topicId}`, `passages/{passageId}`, `topicsQueue/{noteId}` and `topicsMeta/state`: the owner may read; no client may write or delete. The Topics worker writes them with the Admin SDK, which the rules do not govern.
+- `topicsMeta/settings`: the owner may read and delete, and write only `enabled` (boolean) and `enabledAt` (number).
+- `topicCorrections/{id}`: the owner may read and delete, create one with only the fields of its `kind` (`move`, `remove`, `merge`, `rename`, `dismiss`), `by == "user"`, a numeric `createdAt`, ids of 1–128 characters and titles of 1–200, and update it only by setting `undoneAt` to a number.
+- Any other document under `topicsMeta` is denied.
+
 ### Write semantics (avoiding lost updates)
 - A note's **content** is written with a full-document `setDoc` (create and content-edit). No write is issued when the note is created — only once the user types (see **Composing a Note**).
 - **Metadata-only toggles** — `pinned` (`p`) and `tagPinned` (`Shift+P`) — are written with a **field-level `updateDoc`** that touches only the toggled field; `updatedAt` is left alone because a pin is not an edit and the list sorts by modified date (#252). They must **not** rewrite `content`. This prevents a stale in-memory snapshot in one tab/device from overwriting a concurrent content edit made elsewhere (lost update). See #74.
@@ -1678,6 +1686,66 @@ Existing task notes are backfilled to Google Tasks as an explicit one-time actio
 - The token provider is faked under test, following the existing `NEXT_PUBLIC_SKIP_AUTH` precedent (see **Authentication bypass guard**)
 - `plan.ts` and the phase 1 modules are tested as pure functions, with no browser, Firestore or network
 
+
+## Topics mode (#341, #345)
+
+> **Built behind the `NEXT_PUBLIC_TOPICS` build flag, which is off in every deployed build.** With the flag off nothing in this section exists: `Shift+N`, `Shift+T`, `Shift+J`, `Shift+K` and `Shift+O` do nothing, the help overlay has no Topics section, and the app reads no Topics data. The product proposal is `docs/proposals/topics.md` and the design `docs/proposals/topics-architecture.md`. Topic pages are written by the worker in app-sciences/notedude_mcp (`docs/specs/004-topics-worker.md`). Corrections and fuzzy search are later phases and not part of this section.
+
+Topics are read-only pages that AI compiles from passages of the user's notes. Notes are never changed by Topics. Topics exist only for a signed-in account: the demo page and `/test` have none.
+
+### Switching lists
+
+- `Shift+N` shows the Notes list and `Shift+T` the Topics list, from Idle only. The key for the list already showing does nothing. Bare `t` stays the task-chord prefix (#343 may move the task chords and free plain `N` / `T`).
+- The app element carries `data-list-mode="notes"` or `"topics"`.
+- The search query and filter carry over, so the other list shows what matches the same query.
+- Each list keeps its own selection: coming back to Topics selects the topic that was selected before.
+- `⌘[` / `⌘]` walk the note history as always and switch to Notes.
+
+### Topics off
+
+Topics is off until the user turns it on (`users/{uid}/topicsMeta/settings` missing or `enabled` false).
+
+- The Topics list is empty and the content pane (`data-testid="topics-off"`) says what Topics does; that note text is sent to Google's Gemini models on Vertex AI to build the pages and is not used for training; that notes tagged `#private` are skipped; that turning Topics off deletes every topic page and never touches notes; and that `Shift+O` turns it on.
+- `Shift+O` writes `{ enabled: true, enabledAt: <now> }` to the settings document.
+
+### Topics on
+
+- `Shift+O` asks first (`data-testid="topics-off-confirm"`: "Turn Topics off? This deletes every topic page. Your notes are not touched."). `Enter` writes `{ enabled: false }`; `Esc` cancels. The worker then deletes the Topics data.
+- **The list** (`data-testid="topic-list"`) shows topics whose `status` is `active`, most recently updated first. The order is fixed while the list is showing: rows keep their places, a topic that appears meanwhile joins the end, one that goes away is removed. The order is worked out again each time the list is opened.
+- **A row** (`data-testid="topic-item"`, `data-topic-id`, `data-selected`) shows the title, the first summary line with its markup removed, and "N notes". Marks, each with its own test id:
+  - `topic-new`: the topic became active after the user last left the Topics list on this device.
+  - `topic-updating`: one of its source notes is waiting for the worker (`topicsQueue`).
+  - `topic-out-of-date`: the topic is marked stale, or the last build failed or is paused.
+- `j` / `k` / arrows and `1`–`9` move through topics exactly as through notes.
+- With no topics yet the content pane says so (`data-testid="topics-empty"`), and that pages appear a few minutes after writing.
+- **The page** (`data-testid="topic-page"`): the title, a line "from N notes · rebuilt <time>", the summary lines, then each section's heading and lines. A line is text, a bullet (•), a to-do (☐) or a quote (a bar on the left), with full inline markup (bold, italic, strike, code, links) for every user, since the page is generated, not typed.
+- **Sources:** every line ends with one chip per source passage (`data-testid="topic-source"`), showing the source note's title. A passage whose note no longer exists has no chip.
+- **Cursor:** `Shift+J` / `Shift+K` move a cursor through the page's chips in reading order, one stop per chip. Selecting a topic puts it on the first chip. The chip at the cursor carries `data-cursor="true"` and its line is highlighted.
+- **Jump to source:** `o`, or clicking a chip, switches to Notes, selects the source note (clearing a filter that hides it) and highlights the passage in the read view (`data-testid="passage-highlight"`), scrolled into view. The read view marks the lines the passage covers; the raw Markdown view (`m`) marks its exact characters. The highlight stays until another note is selected, editing starts or the list switches. If the passage can no longer be found in the note because the note changed since the last rebuild, the note opens without a highlight and the mode line says "This passage changed since the last rebuild."
+- **Updating, never blank:** stored pages show at once. When the Topics list opens while notes are queued, the app asks the worker to build now (`topicsBuildNow`); if that call fails the regular build still runs, so the failure is not shown. While notes are queued the mode line says "updating N topics" (the topics whose sources are queued), or "updating topics" when the queued notes belong to no topic yet.
+- **Note-only keys** do nothing in the Topics list: `e`, `i`, `p`, `Shift+P`, `Shift+Y`, `z`, `Shift+Z`, `m`, `⌘C`, `⇧⌘A`, `⇧⌘M`, `t` then `m`, `d` then `d`. `c` and `Shift+C` switch to Notes and compose. Search, the task-filter chords, `Esc Esc`, help, theme, export, import, donate, report and log out work as in Notes.
+
+### Search in Topics mode
+
+The query is matched with the same rule as notes (every word, whole tags) against each topic's title, page text and the current text of its source passages. A matching row names the source notes whose passages matched (`data-testid="topic-matched"`, "matched in: …"). The task-filter chords therefore narrow the list to topics whose source passages carry that task tag.
+
+### Phone
+
+Tapping a topic opens its page and tapping a chip jumps to the source. With the flag on, the command keypad adds `N`, `T`, `J`, `K` and `O` (all shifted).
+
+### Data the app reads and writes
+
+The paths and rules are in **Firestore Security Rules**. The app subscribes to `topics` (where `status == "active"`), `topicsQueue`, `topicsMeta/state` and `topicsMeta/settings` once the Topics list is first opened in a session, not at load, and reads `passages/{id}` when jumping to a source. It writes only `topicsMeta/settings`.
+
+### Keys
+
+| Shortcut | From | Action |
+|---|---|---|
+| `Shift+N` | IS | Show the Notes list |
+| `Shift+T` | IS | Show the Topics list |
+| `Shift+J` / `Shift+K` | IS, Topics list | Next / previous source on the topic page |
+| `o` | IS, Topics list | Open the source at the cursor in Notes, passage highlighted |
+| `Shift+O` | IS, Topics list | Turn Topics on; when on, ask to turn it off |
 
 ---
 

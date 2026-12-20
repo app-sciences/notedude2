@@ -15,6 +15,8 @@ export {
   setTask,
   type TaskAction,
   stripMarkdownPrefix,
+  parseNoteLines,
+  lineSpan,
   parseInline,
   stripInline,
   type Block,
@@ -74,6 +76,7 @@ export { NoteListItem, type NoteListItemProps } from "./NoteListItem";
 export {
   NoteContent,
   NoteText,
+  InlineText,
   AttachmentChip,
   type NoteContentProps,
   type NoteTextProps,
@@ -127,3 +130,17 @@ export {
   type NoteSummary,
 } from "./noteSummary";
 export { renderWithLinks } from "./noteText";
+export {
+  TopicList,
+  TopicListItem,
+  TopicPageView,
+  TopicsOffPanel,
+  TopicsEmptyPanel,
+  TopicsOffConfirmDialog,
+  type TopicRow,
+  type TopicListProps,
+  type TopicChip,
+  type TopicPageLine,
+  type TopicPageViewProps,
+  type TopicsOffConfirmDialogProps,
+} from "./Topics";

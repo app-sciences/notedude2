@@ -31,6 +31,89 @@ service cloud.firestore {
         && (data.lastSyncedAt is timestamp || data.lastSyncedAt is number);
     }
 
+    // Topics (#341, #344; docs/proposals/topics-architecture.md, Data model). The worker in
+    // notedude_mcp writes topics, passages, its queue and its state with the Admin SDK, which
+    // bypasses these rules. The owner may read them; no client may write them.
+    function isTopicId(value) {
+      return value is string && value.size() > 0 && value.size() <= 128;
+    }
+
+    function isTopicTitle(value) {
+      return value is string && value.size() > 0 && value.size() <= 200;
+    }
+
+    // Turning Topics on or off. The worker backfills on true and deletes everything on false.
+    function isValidTopicsSettings(data) {
+      return data.keys().hasOnly(['enabled', 'enabledAt'])
+        && data.enabled is bool
+        && (!('enabledAt' in data) || data.enabledAt is number);
+    }
+
+    // A user's correction to a topic. Each kind carries only its own fields; `by` is always
+    // `user` from a client (the worker writes AI merges itself).
+    function isValidTopicCorrection(data) {
+      return data.keys().hasOnly(['kind', 'passageId', 'fromTopicId', 'toTopicId', 'topicId', 'title', 'by', 'createdAt', 'undoneAt'])
+        && data.by == 'user'
+        && data.createdAt is number
+        && data.get('undoneAt', null) == null
+        && (
+          (data.kind == 'move'
+            && data.keys().hasOnly(['kind', 'passageId', 'fromTopicId', 'toTopicId', 'by', 'createdAt', 'undoneAt'])
+            && isTopicId(data.get('passageId', null))
+            && isTopicId(data.get('fromTopicId', null))
+            && isTopicId(data.get('toTopicId', null)))
+          || (data.kind == 'remove'
+            && data.keys().hasOnly(['kind', 'passageId', 'topicId', 'by', 'createdAt', 'undoneAt'])
+            && isTopicId(data.get('passageId', null))
+            && isTopicId(data.get('topicId', null)))
+          || (data.kind == 'merge'
+            && data.keys().hasOnly(['kind', 'topicId', 'toTopicId', 'by', 'createdAt', 'undoneAt'])
+            && isTopicId(data.get('topicId', null))
+            && isTopicId(data.get('toTopicId', null)))
+          || (data.kind == 'rename'
+            && data.keys().hasOnly(['kind', 'topicId', 'title', 'by', 'createdAt', 'undoneAt'])
+            && isTopicId(data.get('topicId', null))
+            && isTopicTitle(data.get('title', null)))
+          || (data.kind == 'dismiss'
+            && data.keys().hasOnly(['kind', 'topicId', 'title', 'by', 'createdAt', 'undoneAt'])
+            && isTopicId(data.get('topicId', null))
+            && (!('title' in data) || isTopicTitle(data.title)))
+        );
+    }
+
+    // Undo: the only change allowed to a stored correction is setting undoneAt.
+    function isTopicCorrectionUndo() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['undoneAt'])
+        && request.resource.data.undoneAt is number;
+    }
+
+    match /users/{userId}/topics/{topicId} {
+      allow read: if isOwner(userId);
+    }
+
+    match /users/{userId}/passages/{passageId} {
+      allow read: if isOwner(userId);
+    }
+
+    match /users/{userId}/topicsQueue/{noteId} {
+      allow read: if isOwner(userId);
+    }
+
+    match /users/{userId}/topicsMeta/state {
+      allow read: if isOwner(userId);
+    }
+
+    match /users/{userId}/topicsMeta/settings {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidTopicsSettings(request.resource.data);
+    }
+
+    match /users/{userId}/topicCorrections/{correctionId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidTopicCorrection(request.resource.data);
+      allow update: if isOwner(userId) && isTopicCorrectionUndo();
+    }
+
     match /users/{userId}/notes/{noteId} {
       allow read, delete: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidNote(request.resource.data);

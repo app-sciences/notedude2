@@ -87,6 +87,10 @@ const STATES: Array<[string, KeyState]> = [
   ["search", { ...base, mode: "search" }],
   ["search, tag dropdown", { ...base, mode: "search", searchDropdown: { open: true, highlighted: true } }],
   ["substitute", { ...base, mode: "substitute" }],
+  // Topics builds (#345): the Notes list with the switch keys, and the Topics list itself.
+  ["idle, Topics available", { ...base, topics: "notes" }],
+  ["idle, Topics list", { ...base, topics: "topics" }],
+  ["idle, Topics list, chord armed", { ...base, topics: "topics", prefix: "t" }],
 ];
 
 const group = (p: Platform) => (p === "mac" ? "mac" : "win/linux");

@@ -32,6 +32,12 @@ import {
   TaskMoveDialog,
   DeleteConfirmDialog,
   ThemeProvider,
+  TopicList,
+  TopicPageView,
+  TopicsOffPanel,
+  TopicsEmptyPanel,
+  type TopicRow,
+  type TopicPageLine,
   tokens,
   type NoteSummary,
   type ShortcutSection,
@@ -64,6 +70,31 @@ const SHORTCUTS: ShortcutSection[] = [
 ];
 
 const TASK_TAGS = ["#tasks-inbox", "#tasks-today", "#tasks-done"];
+
+// Topics mode (#345).
+const TOPIC_ROWS: TopicRow[] = [
+  { id: "t1", title: "Backyard fence", summary: "Rebuilding the **fence** this spring.", noteCount: 2, isNew: true },
+  { id: "t2", title: "Garden budget", summary: "About $800 so far.", noteCount: 2, updating: true, matchedIn: ["Garden plan", "Budget"] },
+  { id: "t3", title: "Groceries", summary: "Spending is on track.", noteCount: 1, outOfDate: true },
+];
+
+const pageLine = (text: string, kind: TopicPageLine["kind"], chips: Array<[string, number]>): TopicPageLine =>
+  ({ text, kind, chips: chips.map(([label, stop]) => ({ label, stop })) });
+
+const TOPIC_SUMMARY = [pageLine("Rebuilding the **fence** this spring.", "text", [["Garden plan", 0]])];
+const TOPIC_SECTIONS = [
+  { heading: "Plans", lines: [
+    pageLine("Cedar boards and stain", "bullet", [["Garden plan", 1], ["Budget", 2]]),
+    pageLine("Call Sam about the posts", "todo", [["Garden plan", 3]]),
+  ] },
+  { heading: "Costs", lines: [
+    pageLine("About $800", "bullet", [["Budget", 4]]),
+    pageLine("cheaper than a new shed", "quote", []),
+  ] },
+];
+
+const HIGHLIGHT_NOTE = "# Garden\n* Cedar boards\n* About $800\nUnrelated line";
+const HIGHLIGHT = { start: HIGHLIGHT_NOTE.indexOf("boards"), end: HIGHLIGHT_NOTE.indexOf("About") + "About".length };
 
 const NOTE_BODY =
   "A note with a link: https://example.com/notes\nand a second line below it.";
@@ -294,6 +325,39 @@ export default function UiGalleryPage() {
         <Section name="mode-line" title="ModeLine">
           <ModeLine>-- INSERT --</ModeLine>
           <ModeLine capsLock>-- INSERT --</ModeLine>
+        </Section>
+
+        <Section name="topic-list" title="TopicList">
+          <TopicList topics={TOPIC_ROWS} selectedId="t1" onSelect={(id) => setLastEvent(`topic:${id}`)} />
+        </Section>
+
+        <Section name="topic-page" title="TopicPageView">
+          <TopicPageView
+            title="Backyard fence"
+            noteCount={2}
+            rebuiltAt={T}
+            summary={TOPIC_SUMMARY}
+            sections={TOPIC_SECTIONS}
+            cursor={2}
+            onOpenSource={(stop) => setLastEvent(`source:${stop}`)}
+          />
+        </Section>
+
+        <Section name="topics-off" title="TopicsOffPanel">
+          <TopicsOffPanel />
+        </Section>
+
+        <Section name="topics-empty" title="TopicsEmptyPanel">
+          <TopicsEmptyPanel />
+        </Section>
+
+        <Section name="note-content-highlight" title="NoteText — passage highlight">
+          <div data-testid="highlight-read">
+            <NoteText content={HIGHLIGHT_NOTE} highlight={HIGHLIGHT} />
+          </div>
+          <div data-testid="highlight-source" style={{ marginTop: tokens.space.md }}>
+            <NoteText content={HIGHLIGHT_NOTE} highlight={HIGHLIGHT} source />
+          </div>
         </Section>
 
         <Section name="footer" title="Footer">

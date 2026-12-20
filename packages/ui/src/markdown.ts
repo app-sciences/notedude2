@@ -97,8 +97,26 @@ function markerOf(raw: string): ListMarker {
 }
 
 /** Parses note text into the blocks the renderer draws. */
-export function parseNote(content: string, { premium = false }: ParseOptions = {}): Block[] {
+export function parseNote(content: string, options: ParseOptions = {}): Block[] {
+  return parseNoteLines(content, options).blocks;
+}
+
+/**
+ * `parseNote`, plus the source lines each block came from: `lines[i]` is the first and last
+ * line (0-based, inclusive) of `blocks[i]`. A fence or a table spans several lines. Used to
+ * mark the lines a Topics passage covers in the read view (#345).
+ */
+export function parseNoteLines(
+  content: string,
+  { premium = false }: ParseOptions = {},
+): { blocks: Block[]; lines: Array<[number, number]> } {
   const blocks: Block[] = [];
+  const spans: Array<[number, number]> = [];
+  let first = 0;
+  const push = (block: Block, last: number) => {
+    blocks.push(block);
+    spans.push([first, last]);
+  };
   // Ordinal counters, keyed by indent depth. Numbering restarts wherever a reader would
   // expect a new list to begin: when something that is not a list item interrupts, when we
   // step back out to a shallower level, and when the marker itself changes — a numbered list
@@ -108,6 +126,7 @@ export function parseNote(content: string, { premium = false }: ParseOptions = {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    first = i;
 
     if (premium) {
       // A fence swallows everything up to its close — or the end of the note, if unclosed —
@@ -117,7 +136,7 @@ export function parseNote(content: string, { premium = false }: ParseOptions = {
         counters.clear();
         const body: string[] = [];
         while (++i < lines.length && !FENCE_CLOSE_RE.test(lines[i])) body.push(lines[i]);
-        blocks.push({ kind: "code", lang: fence[1], lines: body });
+        push({ kind: "code", lang: fence[1], lines: body }, Math.min(i, lines.length - 1));
         continue;
       }
 
@@ -136,20 +155,20 @@ export function parseNote(content: string, { premium = false }: ParseOptions = {
           cells.length = header.length;
           rows.push(cells);
         }
-        blocks.push({ kind: "table", align, header, rows });
+        push({ kind: "table", align, header, rows }, i);
         continue;
       }
 
       if (RULE_RE.test(line)) {
         counters.clear();
-        blocks.push({ kind: "rule" });
+        push({ kind: "rule" }, i);
         continue;
       }
 
       const quote = QUOTE_RE.exec(line);
       if (quote) {
         counters.clear();
-        blocks.push({ kind: "quote", text: quote[1] });
+        push({ kind: "quote", text: quote[1] }, i);
         continue;
       }
     }
@@ -157,11 +176,11 @@ export function parseNote(content: string, { premium = false }: ParseOptions = {
     const heading = HEADING_RE.exec(line);
     if (heading) {
       counters.clear();
-      blocks.push({
+      push({
         kind: "heading",
         level: heading[1].length as HeadingLevel,
         text: heading[2],
-      });
+      }, i);
       continue;
     }
 
@@ -174,19 +193,38 @@ export function parseNote(content: string, { premium = false }: ParseOptions = {
       const ordinal = running && running.marker === marker ? running.ordinal + 1 : 1;
       counters.set(indent, { marker, ordinal });
       const task = premium ? TASK_RE.exec(item[3]) : null;
-      blocks.push(
+      push(
         task
           ? { kind: "list", marker, indent, ordinal, text: task[2], task: TASK_STATE[task[1]] }
-          : { kind: "list", marker, indent, ordinal, text: item[3] }
+          : { kind: "list", marker, indent, ordinal, text: item[3] },
+        i,
       );
       continue;
     }
 
     counters.clear();
-    blocks.push({ kind: "text", text: line });
+    push({ kind: "text", text: line }, i);
   }
 
-  return blocks;
+  return { blocks, lines: spans };
+}
+
+/**
+ * The first and last line (0-based) that the characters `start`..`end` of `content` touch.
+ * Offsets are clamped to the text; an end just after a newline stays on the line before it.
+ */
+export function lineSpan(content: string, start: number, end: number): [number, number] {
+  const clamp = (n: number) => Math.max(0, Math.min(content.length, n));
+  const from = clamp(start);
+  const to = Math.max(from, clamp(end));
+  const lineAt = (offset: number) => {
+    let n = 0;
+    for (let i = content.indexOf("\n"); i !== -1 && i < offset; i = content.indexOf("\n", i + 1)) n++;
+    return n;
+  };
+  const first = lineAt(from);
+  const last = to > from ? lineAt(to - 1) : first;
+  return [first, Math.max(first, last)];
 }
 
 /**

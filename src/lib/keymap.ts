@@ -20,7 +20,13 @@ import { isArchiveKey } from "./shortcuts.ts";
 export type Mode = "idle" | "editing" | "search" | "substitute";
 
 /** A modal layer over the current mode. While one is open it receives every key. */
-export type Overlay = "help" | "deleteConfirm" | "taskMove" | "attachments" | null;
+export type Overlay = "help" | "deleteConfirm" | "taskMove" | "attachments" | "topicsOff" | null;
+
+/**
+ * Topics mode (#345). `off`: the build has no Topics, or nobody is signed in, so no Topics key
+ * exists. `notes` / `topics`: Topics is available and that list is showing.
+ */
+export type TopicsKeys = "off" | "notes" | "topics";
 
 /** An armed two-key chord in Idle: `t …`, `d …`, `l l`, `r r`. */
 export type Prefix = "t" | "d" | "l" | "r" | null;
@@ -46,6 +52,8 @@ export interface KeyState {
   editorDropdown: { open: boolean; highlighted: boolean };
   /** The open textarea has native undo history of its own (the user typed in it). */
   editorHasHistory: boolean;
+  /** Topics mode (#345). Absent means `off`. */
+  topics?: TopicsKeys;
 }
 
 export const ESC_DOUBLE_MS = 500;
@@ -68,6 +76,8 @@ export type Command =
   | { type: "helpKey" }
   | { type: "confirmDelete" }
   | { type: "cancelDelete" }
+  | { type: "confirmTopicsOff" }
+  | { type: "cancelTopicsOff" }
   | { type: "overlayNext" }
   | { type: "overlayPrev" }
   | { type: "overlayPick" }
@@ -106,6 +116,13 @@ export type Command =
   | { type: "escape" }
   | { type: "clearFilter" }
   | { type: "selectNth"; n: number }
+  // Topics (#345)
+  | { type: "showNotes" }
+  | { type: "showTopics" }
+  | { type: "lineNext" }
+  | { type: "linePrev" }
+  | { type: "openSource" }
+  | { type: "toggleTopics" }
   // Editing
   | { type: "editorTagNext" }
   | { type: "editorTagPrev" }
@@ -169,6 +186,11 @@ export function resolveKey(s: KeyState, e: KeyLike): Command | null {
       if (e.key === "Escape") return { type: "cancelDelete" };
       if (e.key === "Enter") return { type: "confirmDelete" };
       return { type: "swallow" };
+    case "topicsOff":
+      // Turning Topics off deletes every topic page, so it asks like a delete does.
+      if (e.key === "Escape") return { type: "cancelTopicsOff" };
+      if (e.key === "Enter") return { type: "confirmTopicsOff" };
+      return { type: "swallow" };
     case "taskMove":
     case "attachments":
       if (e.key === "Escape") return { type: "overlayClose" };
@@ -197,7 +219,22 @@ export function resolveKey(s: KeyState, e: KeyLike): Command | null {
   }
 }
 
+/** Idle commands that act on the selected note, and so do nothing in the Topics list (#345). */
+const NOTE_ONLY: ReadonlySet<CommandType> = new Set<CommandType>([
+  "edit", "copyNote", "selectAllNote", "pin", "tagPin", "archive", "undo", "redo",
+  "openAttachment", "toggleSource", "openTaskMove", "requestDelete",
+]);
+
 function resolveIdle(s: KeyState, e: KeyLike): Command | null {
+  const topics = s.topics ?? "off";
+  const command = resolveIdleKey(s, e, topics);
+  if (topics !== "topics" || !command) return command;
+  if (!NOTE_ONLY.has(command.type)) return command;
+  // `t m` and `d d` still end their chord, silently, like any other second key.
+  return PREFIX_COMMANDS.has(command.type) ? { type: "cancelPrefix" } : null;
+}
+
+function resolveIdleKey(s: KeyState, e: KeyLike, topics: TopicsKeys): Command | null {
   const mod = e.metaKey || e.ctrlKey;
 
   // ⌘C copies the selected note (#231); the app decides at run time whether text is selected.
@@ -215,6 +252,19 @@ function resolveIdle(s: KeyState, e: KeyLike): Command | null {
   if (s.prefix) return resolvePrefix(s.prefix, e);
 
   if (isArchiveKey(e)) return { type: "archive" };
+
+  // Topics (#345). Capitals with Shift only, like the other capital commands, so Caps Lock
+  // never switches lists.
+  if (topics !== "off" && e.shiftKey) {
+    if (e.key === "N") return { type: "showNotes" };
+    if (e.key === "T") return { type: "showTopics" };
+  }
+  if (topics === "topics") {
+    if (e.shiftKey && e.key === "J") return { type: "lineNext" };
+    if (e.shiftKey && e.key === "K") return { type: "linePrev" };
+    if (e.shiftKey && e.key === "O") return { type: "toggleTopics" };
+    if (e.key === "o") return { type: "openSource" };
+  }
 
   switch (e.key) {
     case "p": return e.shiftKey ? null : { type: "pin" };

@@ -34,6 +34,8 @@ export const colors = {
     saveFlash: pair("#1a7a1a", "#6fcf7f"),
     /** Rendered Markdown code — inline spans and fenced blocks (#12). Barely off the canvas. */
     code: pair("#262626", "#f3f3f3"),
+    /** A Topics source passage opened from a topic page (#345), and the line at the page cursor. */
+    passage: pair("#4a4320", "#fff2b3"),
     transparent: pair("transparent", "transparent"),
   },
   fg: {

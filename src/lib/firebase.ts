@@ -12,6 +12,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  deleteDoc,
 } from "firebase/firestore";
 
 // Which project this build talks to is decided once, at build time (#171). Each variable is
@@ -81,16 +82,18 @@ if (useEmulator) {
     // Unlike __testWriteNote this is not pinned to `notes`, so it can exercise the
     // rules for collections the browser is never supposed to reach — notably the
     // server-only `keepSync` mappings (#142). `segments` is [collection, docId, ...].
+    // `data` undefined reads, null deletes, an object writes.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).__testUserPath = async (
       segments: string[],
-      data?: Record<string, unknown>
+      data?: Record<string, unknown> | null
     ) => {
       const user = auth.currentUser;
       if (!user) return { ok: false, code: "no-current-user" };
       try {
         const ref = doc(db, "users", user.uid, ...segments);
         if (data === undefined) await getDoc(ref);
+        else if (data === null) await deleteDoc(ref);
         else await setDoc(ref, data);
         return { ok: true };
       } catch (e) {

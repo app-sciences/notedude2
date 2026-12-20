@@ -52,6 +52,11 @@ test.describe("@notedude/ui gallery", () => {
       "account-header",
       "login-screen",
       "loading-screen",
+      "topic-list",
+      "topic-page",
+      "topics-off",
+      "topics-empty",
+      "note-content-highlight",
     ];
 
     for (const name of names) {
@@ -246,6 +251,104 @@ test.describe("@notedude/ui gallery", () => {
     test("a toolbar button reports its action", async ({ page }) => {
       await section(page, "mobile-toolbar").getByTestId("mobile-compose").click();
       await expect(page.getByTestId("last-event")).toHaveText("compose");
+    });
+  });
+
+  // Topics mode (#345; spec: Topics mode). The app only shows these in Topics builds; the
+  // library draws them for anyone, which is what these pin down.
+  test.describe("Topics", () => {
+    test("TopicList rows show the title, the summary without markup and the number of notes", async ({ page }) => {
+      const rows = section(page, "topic-list").getByTestId("topic-item");
+      await expect(rows).toHaveCount(3);
+      await expect(rows.nth(0)).toHaveAttribute("data-topic-id", "t1");
+      await expect(rows.nth(0)).toHaveAttribute("data-selected", "true");
+      await expect(rows.nth(1)).toHaveAttribute("data-selected", "false");
+      await expect(rows.nth(0).getByTestId("topic-item-title")).toHaveText("Backyard fence");
+      await expect(rows.nth(0).getByTestId("topic-item-meta")).toContainText("2 notes");
+      await expect(rows.nth(0).getByTestId("topic-item-meta")).toContainText("Rebuilding the fence this spring.");
+      await expect(rows.nth(0).getByTestId("topic-item-meta")).not.toContainText("**");
+      await expect(rows.nth(2).getByTestId("topic-item-meta")).toContainText("1 note");
+      await expect(rows.nth(2).getByTestId("topic-item-meta")).not.toContainText("1 notes");
+    });
+
+    test("TopicList marks new, updating and out-of-date topics, each on its own row", async ({ page }) => {
+      const rows = section(page, "topic-list").getByTestId("topic-item");
+      await expect(rows.nth(0).getByTestId("topic-new")).toBeVisible();
+      await expect(rows.nth(0).getByTestId("topic-updating")).toHaveCount(0);
+      await expect(rows.nth(1).getByTestId("topic-updating")).toBeVisible();
+      await expect(rows.nth(2).getByTestId("topic-out-of-date")).toBeVisible();
+      await expect(rows.nth(1).getByTestId("topic-new")).toHaveCount(0);
+    });
+
+    test("TopicList names the source notes a search matched", async ({ page }) => {
+      const rows = section(page, "topic-list").getByTestId("topic-item");
+      await expect(rows.nth(1).getByTestId("topic-matched")).toHaveText("matched in: Garden plan, Budget");
+      await expect(rows.nth(0).getByTestId("topic-matched")).toHaveCount(0);
+    });
+
+    test("clicking a topic row reports the id", async ({ page }) => {
+      await section(page, "topic-list").getByTestId("topic-item").nth(1).click();
+      await expect(page.getByTestId("last-event")).toHaveText("topic:t2");
+    });
+
+    test("TopicPage draws the title, the meta line, the summary and every section", async ({ page }) => {
+      const p = section(page, "topic-page").getByTestId("topic-page");
+      await expect(p.getByTestId("topic-page-title")).toHaveText("Backyard fence");
+      await expect(p.getByTestId("topic-page-meta")).toContainText("from 2 notes");
+      await expect(p.getByTestId("topic-page-meta")).toContainText("rebuilt");
+      await expect(p.getByTestId("topic-summary")).toContainText("Rebuilding the fence this spring.");
+      await expect(p.getByTestId("topic-summary").locator("strong")).toHaveText("fence");
+      await expect(p.getByTestId("topic-section-heading")).toHaveText(["Plans", "Costs"]);
+    });
+
+    test("TopicPage draws each line kind with its own marker", async ({ page }) => {
+      const lines = section(page, "topic-page").getByTestId("topic-line");
+      await expect(lines).toHaveCount(5);
+      await expect(lines.nth(0)).toHaveAttribute("data-kind", "text");
+      await expect(lines.nth(1)).toHaveAttribute("data-kind", "bullet");
+      await expect(lines.nth(1)).toContainText("•");
+      await expect(lines.nth(2)).toHaveAttribute("data-kind", "todo");
+      await expect(lines.nth(2)).toContainText("☐");
+      await expect(lines.nth(4)).toHaveAttribute("data-kind", "quote");
+    });
+
+    test("every line ends with one chip per source, titled by its note, and the cursor chip is marked", async ({ page }) => {
+      const p = section(page, "topic-page");
+      const chips = p.getByTestId("topic-source");
+      await expect(chips).toHaveText(["Garden plan", "Garden plan", "Budget", "Garden plan", "Budget"]);
+      await expect(chips.nth(2)).toHaveAttribute("data-cursor", "true");
+      await expect(chips.nth(0)).toHaveAttribute("data-cursor", "false");
+      await expect(p.getByTestId("topic-line").nth(1)).toHaveAttribute("data-cursor", "true");
+      await expect(p.getByTestId("topic-line").nth(0)).toHaveAttribute("data-cursor", "false");
+    });
+
+    test("clicking a source chip reports the stop", async ({ page }) => {
+      await section(page, "topic-page").getByTestId("topic-source").nth(3).click();
+      await expect(page.getByTestId("last-event")).toHaveText("source:3");
+    });
+
+    test("the off panel explains what is sent where and names the key", async ({ page }) => {
+      const off = section(page, "topics-off").getByTestId("topics-off");
+      await expect(off).toContainText("Gemini");
+      await expect(off).toContainText("not used for training");
+      await expect(off).toContainText("#private");
+      await expect(off).toContainText("never touches your notes");
+      await expect(off).toContainText("Shift+O");
+    });
+
+    test("the empty panel says pages are on their way", async ({ page }) => {
+      await expect(section(page, "topics-empty").getByTestId("topics-empty")).toContainText("No topics yet");
+    });
+
+    test("NoteText marks the lines a passage covers in the read view, and its exact characters in source view", async ({ page }) => {
+      const s = section(page, "note-content-highlight");
+      const read = s.getByTestId("highlight-read").getByTestId("passage-highlight");
+      await expect(read).toHaveCount(2);
+      await expect(read.nth(0)).toContainText("Cedar boards");
+      await expect(read.nth(1)).toContainText("About $800");
+      await expect(s.getByTestId("highlight-read")).toContainText("Unrelated line");
+      const raw = s.getByTestId("highlight-source").getByTestId("passage-highlight");
+      await expect(raw).toHaveText("boards\n* About");
     });
   });
 });
