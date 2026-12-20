@@ -2097,11 +2097,21 @@ test.describe("Navigation history (cmd+[ and cmd+])", () => {
     expect(forwardTitle).toBe(thirdTitle);
   });
 
-  test("cmd+[ enters edit mode on the target note", async ({ page }) => {
+  test("cmd+[ from idle selects the target and stays in idle: only e / i make a note editable (#327)", async ({ page }) => {
     await page.keyboard.press("j");
     await page.keyboard.press("j");
     await page.keyboard.press("Meta+[");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.getByTestId("app")).toBeFocused();
+  });
+
+  test("cmd+[ while editing saves, leaves the editor and lands on the target in idle (#328)", async ({ page }) => {
+    await page.keyboard.press("j");
+    await page.keyboard.press("j");
+    await page.keyboard.press("e");
+    await page.keyboard.press("Meta+[");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.getByTestId("app")).toBeFocused();
   });
 
   test("cmd+[ saves current edits before navigating back", async ({ page }) => {
@@ -2111,15 +2121,14 @@ test.describe("Navigation history (cmd+[ and cmd+])", () => {
     const editor = page.getByTestId("content-pane").getByRole("textbox");
     await editor.fill("history test note");
 
-    // Navigate back with cmd+[
+    // Navigate back with cmd+[: the edit is saved and the editor closes (#328)
     await page.keyboard.press("Meta+[");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
-    // Come back forward
+    // Come back forward: the note shows the saved text
     await page.keyboard.press("Meta+]");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
-    const content = await page.getByTestId("content-pane").getByRole("textbox").inputValue();
-    expect(content).toBe("history test note");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.getByTestId("content-pane")).toContainText("history test note");
   });
 });
 
@@ -2127,24 +2136,24 @@ test.describe("Navigation history across modes", () => {
   const selectedTitle = (page: import("@playwright/test").Page) =>
     page.getByTestId("list-pane").locator("[data-selected='true']").getByTestId("note-item-title").textContent();
 
-  test("⌘[ from search state opens the previous note for editing", async ({ page }) => {
+  test("⌘[ from search state selects the previous note and returns to idle (#327)", async ({ page }) => {
     await page.keyboard.press("j");
     const second = await selectedTitle(page);
     await page.keyboard.press("j");
     await page.keyboard.press("/");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "search");
     await page.keyboard.press("Meta+[");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
-    await expect(page.getByTestId("content-pane").getByRole("textbox")).toBeFocused();
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.getByTestId("app")).toBeFocused();
     expect(await selectedTitle(page)).toBe(second);
   });
 
-  test("Esc after ⌘[ returns to idle on the note history opened, with focus back on the app", async ({ page }) => {
+  test("⌘[ from the editor lands in idle on the note history opened, with focus back on the app", async ({ page }) => {
     await page.keyboard.press("j");
     const second = await selectedTitle(page);
     await page.keyboard.press("j");
+    await page.keyboard.press("e");
     await page.keyboard.press("Meta+[");
-    await page.keyboard.press("Escape");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
     await expect(page.getByTestId("app")).toBeFocused();
     expect(await selectedTitle(page)).toBe(second);
@@ -2154,7 +2163,6 @@ test.describe("Navigation history across modes", () => {
     await page.keyboard.press("j");
     await page.keyboard.press("j");
     await page.keyboard.press("Meta+[");
-    await page.keyboard.press("Escape");
     await page.keyboard.press("k");
     const first = await selectedTitle(page);
     await page.keyboard.press("Meta+]");
@@ -2172,7 +2180,7 @@ test.describe("Navigation history across modes", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("list-pane").getByTestId("note-item-title").filter({ hasText: third! })).toHaveCount(0);
     await page.keyboard.press("Meta+[");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
     expect(await selectedTitle(page)).toBe(second);
   });
 
@@ -2182,6 +2190,23 @@ test.describe("Navigation history across modes", () => {
     await page.keyboard.press("Meta+]");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
     expect(await selectedTitle(page)).toBe(first);
+  });
+
+  test("⌘[ to a note the active filter hides clears the filter and says so (#328)", async ({ page }) => {
+    await page.keyboard.press("j");
+    const second = await selectedTitle(page);
+    // A new note that alone matches a filter, then filter to it: the second note is hidden.
+    await page.keyboard.press("c");
+    await page.keyboard.type("zzzz-no-match-but-new");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("/");
+    await page.getByTestId("top-pane").getByRole("searchbox").pressSequentially("zzzz-no-match-but-new");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("note-item")).toHaveCount(1);
+    await page.keyboard.press("Meta+[");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    expect(await selectedTitle(page)).toBe(second);
+    await expect(page.getByTestId("mode-line")).toContainText("filter cleared");
   });
 
   test("Ctrl+[ is not history", async ({ page }) => {

@@ -240,9 +240,9 @@ test("history across every mode: every key sequence of length 6 keeps mode, sele
       if (cmd === "history") {
         historyMoves++;
         fromModes.add(s.mode);
-        // ⌘[ / ⌘] open the target for editing from any mode, with focus in the editor.
-        assert.equal(sim.mode, "editing", where);
-        assert.equal(focusFor(sim.mode), "editor", where);
+        // ⌘[ / ⌘] always select and land in Idle, from every mode (#327, #328).
+        assert.equal(sim.mode, "idle", where);
+        assert.equal(focusFor(sim.mode), "app", where);
         assert.equal(sim.selected, target, where);
         assert.ok(sim.list.includes(sim.selected), `${where}: target exists`);
         // …and moving through history is not a visit: the opposite step goes straight back.

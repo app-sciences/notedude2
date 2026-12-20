@@ -100,16 +100,6 @@ test.describe("Background snapshots never touch the note under the editor (#169)
     await typeThenReceiveStaleEcho(page, id);
   });
 
-  test("entered with ⌘[: a stale echo of the save keeps the typing and the caret", async ({ page }) => {
-    await createLongNote(page);
-    const id = await selectedNoteId(page);
-    await page.keyboard.press("j");                 // move off it, so history has it behind us
-    await page.keyboard.press("Meta+[");            // back into it — opens the editor
-    await expect(app(page)).toHaveAttribute("data-state", "editing");
-    expect(await selectedNoteId(page)).toBe(id);
-    await typeThenReceiveStaleEcho(page, id);
-  });
-
   test("switched to by clicking the list mid-edit: a stale echo keeps the typing and the caret", async ({ page }) => {
     await createLongNote(page);
     const id = await selectedNoteId(page);

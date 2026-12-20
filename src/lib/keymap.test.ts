@@ -437,9 +437,11 @@ const TRANSITIONS: Array<[Mode, string, Mode, Partial<KeyState>?]> = [
   ["search", "Shift+Backspace", "substitute", { searchDropdown: { open: true, highlighted: true } }],
   ["substitute", "Enter", "idle"],
   ["substitute", "Escape", "search"],
-  // From any mode, ⌘[ / ⌘] open the previous / next note for editing.
-  ["idle", "Cmd+[", "editing"],
-  ["search", "Cmd+]", "editing"],
+  // ⌘[ / ⌘] always select and land in Idle, even from Editing (#327, #328).
+  ["idle", "Cmd+[", "idle"],
+  ["search", "Cmd+]", "idle"],
+  ["substitute", "Cmd+[", "idle"],
+  ["editing", "Cmd+]", "idle"],
 ];
 
 for (const [from, key, to, extra] of TRANSITIONS) {
@@ -463,10 +465,10 @@ test("e / i with no note selected stays in Idle", () => {
 
 /** Every command any key can produce in a mode, and the mode it must leave the app in. */
 const EXPECTED_EXIT: Record<Mode, Partial<Record<CommandType, Mode>>> = {
-  idle: { compose: "editing", composeClean: "editing", edit: "editing", search: "search", history: "editing" },
-  editing: { exitEditing: "idle", history: "editing" },
-  search: { applyFilter: "idle", keepFilter: "idle", clearFilter: "idle", openSubstitute: "substitute", history: "editing" },
-  substitute: { applySubstitution: "idle", cancelSubstitute: "search", history: "editing" },
+  idle: { compose: "editing", composeClean: "editing", edit: "editing", search: "search" },
+  editing: { exitEditing: "idle", history: "idle" },
+  search: { applyFilter: "idle", keepFilter: "idle", clearFilter: "idle", openSubstitute: "substitute", history: "idle" },
+  substitute: { applySubstitution: "idle", cancelSubstitute: "search", history: "idle" },
 };
 
 test("every command reachable from every state leaves the app in the mode the spec says, and no other", () => {
@@ -510,4 +512,35 @@ test("AltGr (Ctrl+Alt on Windows and Linux) types characters and is never a shor
   }
   // The same physical chord without AltGr is still the heading shortcut.
   assert.equal(type(state({ mode: "editing" }), "Ctrl+Alt+0"), "body");
+});
+
+test("an existing note becomes editable only with e or i: no other key enters Editing from any other state (#327)", () => {
+  const variants: Partial<KeyState>[] = [
+    {}, { escPending: true }, { prefix: "t" }, { prefix: "d" }, { prefix: "l" }, { prefix: "r" },
+    { searchDropdown: { open: true, highlighted: true } }, { searchDropdown: { open: true, highlighted: false } },
+    { overlay: "help" }, { overlay: "deleteConfirm" }, { overlay: "taskMove" }, { overlay: "attachments" },
+  ];
+  const entered = new Map<string, Set<string>>();
+  for (const mode of ["idle", "search", "substitute"] as Mode[]) for (const v of variants) for (const e of ALL_KEYS) {
+    const c = resolveKey(state({ mode, ...v }), e);
+    if (!c || nextMode(mode, c) !== "editing") continue;
+    if (!entered.has(c.type)) entered.set(c.type, new Set());
+    entered.get(c.type)!.add(`${mode}:${sig(e)}`);
+  }
+  // `edit` opens the selected note; `compose` / `composeClean` create a new one.
+  assert.deepEqual([...entered.keys()].sort(), ["compose", "composeClean", "edit"]);
+  assert.deepEqual([...entered.get("edit")!].sort(), ["idle:E", "idle:I"]);
+  assert.deepEqual([...entered.get("compose")!].sort(), ["idle:C"]);
+  assert.deepEqual([...entered.get("composeClean")!].sort(), ["idle:Shift+C"]);
+});
+
+test("Enter never enters Editing, in any state, with any modifiers", () => {
+  for (const mode of ["idle", "search", "substitute"] as Mode[]) {
+    for (const e of ALL_KEYS.filter((x) => x.key === "Enter")) {
+      for (const v of [{}, { searchDropdown: { open: true, highlighted: true } }, { overlay: "taskMove" as Overlay }]) {
+        const c = resolveKey(state({ mode, ...v }), e);
+        if (c) assert.notEqual(nextMode(mode, c), "editing", `${mode} ${sig(e)} ${JSON.stringify(v)}`);
+      }
+    }
+  }
 });
