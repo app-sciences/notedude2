@@ -312,6 +312,22 @@ In Idle State, `⌘C` / `Ctrl+C` copies the selected note to the clipboard.
 not fire while `⌘`, `Ctrl` or `Alt` is held unless that combination is explicitly bound.
 Before this, `⌘C` matched the bare `c` and composed a new note instead of copying (#211).
 
+### Platforms and reserved shortcuts (#322, #84, #298)
+
+The app runs in Chrome on macOS, Windows and Linux. `Cmd/Ctrl` in this spec means `Cmd` on
+macOS and `Ctrl` on Windows and Linux.
+
+- **No shortcut may collide with one the OS or Chrome reserves** unless the collision is a
+  recorded decision. `src/lib/reservedShortcuts.ts` lists the reserved chords per platform,
+  taken from Chrome's and Apple's published shortcut lists, each marked with whether the page
+  ever sees the key. `src/lib/reservedShortcuts.test.ts` resolves every app binding on each
+  platform and fails on any collision that is not in its accepted list with a reason.
+- A key the browser keeps for itself (it never reaches the page, such as `Shift+⌘T`) may only
+  be bound as a secondary key with a primary that works everywhere (checklists use `Shift+⌘L`).
+- The Playwright suite runs on macOS, Windows and Ubuntu (`ControlOrMeta` for the platform
+  modifier). Headless browsers cannot show which keys the real browser takes before the page,
+  so those are checked by hand before each release with `docs/qa/cross-platform-shortcuts.md`.
+
 ## Tag Search Keyboard Shortcuts
 
 From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 1500ms selects a preset tag filter:
