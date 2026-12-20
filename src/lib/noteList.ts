@@ -50,3 +50,18 @@ export function getHashTokenBeforeCursor(text: string, cursorPos: number): strin
   const match = before.match(/#[\w-]*$/);
   return match ? match[0] : null;
 }
+
+/**
+ * The `updatedAt` to keep when a snapshot's copy of a note arrives (#122). Firestore's
+ * `serverTimestamps: "estimate"` has whole-second precision, so while a write is pending the
+ * estimate can read earlier than the local clock that made the write, and the note would sort
+ * below one acked a moment before it. A pending copy therefore never moves the note backwards;
+ * an acked copy carries the server's timestamp, which is the truth.
+ */
+export function pendingSafeUpdatedAt(
+  localUpdatedAt: number | undefined,
+  remote: { updatedAt: number; pendingWrite?: boolean },
+): number {
+  if (!remote.pendingWrite || localUpdatedAt === undefined) return remote.updatedAt;
+  return Math.max(localUpdatedAt, remote.updatedAt);
+}

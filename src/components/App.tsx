@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
-import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, type Note } from "../lib/noteList";
+import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, type Note } from "../lib/noteList";
 import {
   resolveKey, nextMode, PREFIX_COMMANDS, ESC_DOUBLE_MS, PREFIX_TIMEOUT_MS,
   type Command, type KeyState, type Mode, type Overlay, type Prefix,
@@ -1459,7 +1459,8 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         const preserveLocal = local && (
           local.isNew || rn.id === editingNoteIdRef.current || !!journal?.ownsUnsynced(rn.id)
         );
-        merged.push(preserveLocal ? local : { ...rn, isNew: false });
+        merged.push(preserveLocal ? local
+          : { ...rn, updatedAt: pendingSafeUpdatedAt(local?.updatedAt, rn), isNew: false });
       }
       // Keep local-only notes (newly created, not yet synced)
       for (const ln of prev) {
