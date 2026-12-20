@@ -937,7 +937,13 @@ Firebase Storage, the bucket the MCP server already writes audio to. Path:
 `users/{uid}/attachments/{id}`; the original filename and content type are stored as object
 metadata. `storage.rules` (new) lets a signed-in user read and write only under their own
 `users/{uid}/` prefix, caps an object at 20 MB, and blocks overwrite of an existing id. The
-MCP server's existing `users/{uid}/audio-notes/...` objects are untouched (Admin SDK).
+MCP server's older `users/{uid}/audio-notes/...` objects are untouched (Admin SDK); audio notes
+now store their recording here, as an attachment (see "Audio notes" below).
+
+The bucket allows cross-origin `GET` (`storage.cors.json`, applied once per project; see the
+README), which the browser needs to read a file with `getBlob`. It allows any origin, so preview
+channels and localhost work; that opens nothing, because every read carries the signed-in
+user's ID token and `storage.rules` decide it.
 
 ### Removing an attachment — 30 days
 
@@ -962,8 +968,19 @@ can also reclaim old objects no note mentions.
 - **`o`** (IS): opens the selected note's attachment. With **one** attachment it opens at once.
   With **several** it opens the attachment list (the shape of the **Task-Move Overlay**):
   `j`/`k` (or arrows) move, `Enter` opens in a new tab, `Esc` closes.
-- Opening is done with a signed download URL fetched on demand; the tab is opened inside the
-  keypress so popup blockers allow it, then pointed at the file.
+- **No shareable link (#346).** The file is read with `getBlob`, as the signed-in user, so
+  `storage.rules` decide every read, and shown from a `blob:` URL made in the page. That URL
+  works only inside this browser session; copied anywhere else it opens nothing. The app never
+  calls `getDownloadURL`: its URL carries a token that anyone holding it can use, that never
+  expires, and for which the rules are not checked.
+- The tab is opened inside the keypress or click so popup blockers allow it, with no opener,
+  then pointed at the file once its bytes arrive.
+- A `blob:` URL carries the app's own origin, so only types a browser shows without running
+  anything open in the tab: images (not SVG), audio, video and PDF. Anything else (HTML, SVG,
+  text, archives…) closes the tab and is **saved** under its name, as a generic download.
+- An inline image's `blob:` URL is revoked when the image leaves the screen. An opened tab's
+  lives until the account changes or the app closes, because seeking in a recording reads it
+  again.
 - **Media browser (not v1).** WhatsApp's conversation-wide gallery is the right eventual model:
   an overlay that pages through every image in the note (then every note in the current
   filter) with `h`/`l` or ←/→. It is deferred until the basics have been used; the `o` list is
@@ -979,10 +996,29 @@ base64 uploads (`audio-input.ts`, `firebase-storage.ts`). Planned in that repo, 
   object at the path above and appends the reference line to the note;
 - note reads return the references untouched, so Claude can see what is attached.
 
+### Audio notes
+
+A note made from a voice recording through the MCP server (`create_audio_note` with audio,
+notedude_mcp #67) links to its recording as an ordinary attachment, on a paragraph of its own
+after the text and before the tags:
+
+```
+Call Sam about the contract.
+
+[Recording.m4a](attach:Xk3f9Qw2LmPz0abc)
+
+#work
+```
+
+It renders as a `📎 Recording.m4a` chip; clicking it or `o` opens the recording in a new tab, in
+the browser's own player. Nothing here is specific to audio: it is stored, protected, opened and
+removed exactly like any other attachment, so deleting the link deletes the recording 30 days
+later unless a note mentions it again.
+
 ### Not in scope
 
-Drag-and-drop, an attach button, in-app viewers or previews of non-image files, thumbnails for
-the list pane, deleting objects, per-note quotas.
+Drag-and-drop, an attach button, in-app viewers or previews of non-image files (an inline audio
+player included), thumbnails for the list pane, deleting objects, per-note quotas.
 
 ## Note List Item Display (Apple Notes Style)
 

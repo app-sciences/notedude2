@@ -11,6 +11,7 @@ import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned
 import { takePendingShare } from "../lib/share";
 import { isPremium } from "../lib/entitlement";
 import { firebaseAttachmentStore, memoryAttachmentStore, type AttachmentStore } from "../lib/attachments";
+import { showAttachment } from "../lib/attachmentOpen";
 import { AttachmentView } from "./AttachmentView";
 import {
   ARCHIVED_TAG,
@@ -1169,17 +1170,32 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     noticeTimerRef.current = setTimeout(() => { noticeTimerRef.current = null; setNotice(""); }, 5_000);
   }, []);
 
+  // An opened tab keeps reading its blob: URL (seeking in a recording does), so each one lives
+  // until the account it was read for changes or the app closes, then is revoked.
+  const openedAttachmentUrls = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const urls = openedAttachmentUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, [attachmentStore]);
+
   /**
-   * Opens an attachment in a new tab (#259). The tab is opened inside the user's gesture and
-   * pointed at the file once its URL arrives — opening it after the await would be treated as
-   * a popup and blocked.
+   * Opens an attachment in a new tab (#259), or saves it when its type may not be shown there
+   * (#346). The tab is opened inside the user's gesture and pointed at the file once its bytes
+   * arrive — opening it after the await would be treated as a popup and blocked. The file is
+   * read as the signed-in user and shown from a `blob:` URL, so no shareable link exists.
    */
-  const openAttachment = useCallback((id: string) => {
+  const openAttachment = useCallback(({ id, name }: { id: string; name: string }) => {
     if (!attachmentStore) return;
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
-    attachmentStore.url(id).then(
-      (url) => { if (tab) tab.location.href = url; else window.open(url, "_blank", "noopener"); },
+    attachmentStore.blob(id).then(
+      (blob) => {
+        const url = showAttachment(blob, name, tab);
+        if (url) openedAttachmentUrls.current.add(url);
+      },
       () => { tab?.close(); showNotice("couldn't open attachment"); },
     );
   }, [attachmentStore, showNotice]);
@@ -1851,7 +1867,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           } else {
             const pick = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "")[attachmentIndex];
             setShowAttachments(false);
-            if (pick) openAttachment(pick.id);
+            if (pick) openAttachment(pick);
           }
           return;
         }
@@ -1945,7 +1961,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           e.preventDefault();
           const found = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "");
           if (found.length === 0) showNotice("no attachments");
-          else if (found.length === 1) openAttachment(found[0].id);
+          else if (found.length === 1) openAttachment(found[0]);
           else { setAttachmentIndex(0); setShowAttachments(true); }
           return;
         }
@@ -2443,7 +2459,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             onSelect={(i) => {
               const pick = findAttachments(selectedNote?.content ?? "")[i];
               setShowAttachments(false);
-              if (pick) openAttachment(pick.id);
+              if (pick) openAttachment(pick);
             }}
             onDismiss={() => setShowAttachments(false)}
           />

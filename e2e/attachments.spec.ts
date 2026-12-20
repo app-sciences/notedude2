@@ -50,6 +50,13 @@ async function pasteFiles(
 
 const png = (name: string) => ({ name, type: "image/png", base64: PNG.toString("base64") });
 const pdf = (name: string) => ({ name, type: "application/pdf", base64: Buffer.from("%PDF-1.4").toString("base64") });
+const html = (name: string) => ({
+  name,
+  type: "text/html",
+  base64: Buffer.from("<script>document.title='ran'</script>").toString("base64"),
+});
+// A few bytes are enough: the test checks where the file opens, not that it plays.
+const m4a = (name: string) => ({ name, type: "audio/mp4", base64: Buffer.from("....ftypM4A ").toString("base64") });
 
 test.describe("Attaching", () => {
   test("pasting an image inserts an image reference at the caret", async ({ page }) => {
@@ -151,6 +158,51 @@ test.describe("Rendering and opening", () => {
     const popup = page.waitForEvent("popup");
     await pane(page).getByTestId("attachment-chip").click();
     await popup;
+  });
+
+  // #346: the file is read as the signed-in user and shown from a blob: URL made in the page.
+  // Such a URL opens nothing anywhere else, unlike a storage download URL with a token in it.
+  test("an attachment opens from a blob: URL, never a shareable link", async ({ page }) => {
+    await withAttachments(page);
+    const popup = page.waitForEvent("popup");
+    await pane(page).getByTestId("attachment-chip").click();
+    const tab = await popup;
+    await tab.waitForURL(/^blob:/);
+  });
+
+  test("an image is drawn from a blob: URL", async ({ page }) => {
+    await withAttachments(page);
+    await expect(pane(page).locator("img")).toHaveAttribute("src", /^blob:/);
+  });
+
+  test("an audio recording opens in a new tab, in the browser's own player", async ({ page }) => {
+    await startNote(page, "Voice");
+    await editor(page).press("End");
+    await pasteFiles(page, [m4a("Recording.m4a")]);
+    await expect(editor(page)).toHaveValue(/\[Recording\.m4a\]\(attach:/);
+    await page.keyboard.press("Escape");
+    await expect(pane(page).getByTestId("attachment-chip")).toContainText("Recording.m4a");
+    const popup = page.waitForEvent("popup");
+    await pane(page).getByTestId("attachment-chip").click();
+    const tab = await popup;
+    await tab.waitForURL(/^blob:/);
+  });
+
+  // A blob: URL runs with the app's origin, so a file that can carry script must never be
+  // shown in a tab: it is saved under its name instead.
+  test("an HTML attachment is downloaded under its name, never opened", async ({ page }) => {
+    await startNote(page, "Page");
+    await editor(page).press("End");
+    await pasteFiles(page, [html("page.html")]);
+    await expect(editor(page)).toHaveValue(/page\.html/);
+    await page.keyboard.press("Escape");
+    const popup = page.waitForEvent("popup");
+    const download = page.waitForEvent("download");
+    await pane(page).getByTestId("attachment-chip").click();
+    expect((await download).suggestedFilename()).toBe("page.html");
+    const tab = await popup;
+    await expect.poll(() => tab.isClosed()).toBe(true);
+    await expect(page).not.toHaveTitle("ran");
   });
 
   test("clicking a rendered image does not enter editing", async ({ page }) => {
