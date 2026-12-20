@@ -11,7 +11,7 @@ notedude runs on phones as an installable PWA. It previously refused to load on 
 Below a **640px** viewport the three-pane layout cannot fit, so the list and content panes are shown **one at a time**:
 
 - The list pane opens first, at full width. The content pane and the vertical rule between panes are not rendered
-- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `e` key to hand, and the list offers nothing to select or copy). On desktop a click only selects. Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
+- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `e` key to hand, and the list offers nothing to select or copy). On desktop a click only selects, and so does a **mouse** click in a narrow desktop window: only a touch tap (`pointerType === "touch"`) opens the editor (#327). Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
 - A toolbar (`data-testid="mobile-toolbar"`) sits above the footer carrying the two actions that are otherwise keyboard-only:
   - **`$ new note█`** (`data-testid="mobile-compose"`) in list view — equivalent to `c`, and inherits the active filter's tags the same way
   - **`$ cd ..`** (`data-testid="mobile-back"`) in content view — equivalent to `Esc`: it commits the edit, then returns to the list
@@ -136,6 +136,14 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
 ### 2. Editing State (ES)
 - Note content is editable in the Content Pane
 - Keyboard shortcuts are intercepted only for exit commands
+- **An existing note becomes editable only with `e` or `i` (#327).** Nothing else puts a note
+  that already exists into Editing State: not `Enter`, a click, a double-click, focus or blur,
+  clearing the search, or `⌘[` / `⌘]` from Idle or Search. Creating a note opens the new note
+  for editing (`c`, `Shift+C`, the compose button, a share). Two further routes exist because
+  there is no keyboard: a **touch** tap on a note in the single-pane (phone) layout, and
+  `⌘[` / `⌘]` pressed **while already editing**, which keep editing on the target. A mouse click
+  in a narrow desktop window only selects. Pinned by `src/lib/keymap.test.ts` (no key but
+  `e`, `i`, `c`, `Shift+C` enters Editing from Idle or Search) and `e2e/edit-entry.spec.ts`.
 - **Editing opens with `e`, never with `Enter`.** `Enter` is the reflex key — pressed after
   navigating, after a search, after anything — and in Editing State every bare key types
   instead of commanding, so an accidental entry reads as the keyboard having stopped
@@ -205,11 +213,13 @@ App Start → IS
 
 IS → 'c'                    → ES    (new note created, inheriting the active filter's tags)
 IS → 'Shift+C'              → ES    (filter cleared, new blank note created)
-IS → 'e'                    → ES    (selected note becomes editable, cursor at end)
+IS → 'e' / 'i'              → ES    (selected note becomes editable, cursor at end)
+IS → '⌘[' / '⌘]'            → IS    (previous / next note selected; never editable, #327)
 IS → '/'                    → SS    (search bar focused)
 IS → 'Esc Esc'              → IS    (message filter cleared)
 
 ES → 'Esc'                  → IS    (edits saved)
+ES → '⌘[' / '⌘]'            → ES    (edits saved, previous / next note opened in the editor)
 ES → 'Cmd/Ctrl + Enter'     → IS    (edits saved)
 ES → window loses focus     → IS    (edits saved, same as Esc — #187)
 ES → 15 min without input  → IS    (edits saved — inactivity timeout, #160)
@@ -258,7 +268,7 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `Shift+I`        | IS         | Import notes from a backup file (opens the file picker) — see **Export / Import** |
 | `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
 | `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
-| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before, opening the target for editing. See **Navigation history** |
+| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. From Editing the target opens in the editor; from any other state it is selected and the app is in Idle (#327). See **Navigation history** |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -355,8 +365,12 @@ browser's back and forward buttons with notes for pages.
 - **Every selection is a visit**, however it happened: `j` / `k`, a click, a search, a task
   filter, `c`. A visit is appended after the current position and drops every forward entry.
   Selecting the note already at the current position records nothing.
-- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution) and open the
-  target note in Editing State with the caret at the end, saving the note being edited first.
+- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution). From Editing
+  they save the note being edited and open the target in the editor with the caret at the end.
+  From any other state they **select** the target and leave the app in Idle: only `e` / `i`
+  make an existing note editable (#327). Leaving Search this way keeps the typed query as the
+  filter, as `Esc` does, and cancels a substitution prompt. If the target does not match the
+  filter, the filter is cleared so the target can be shown.
   They do nothing while an overlay (help, delete confirmation, task-move, attachments) is open.
 - Arriving at a note through history is **not** a visit, so going back and then forward
   returns exactly where the user was.
