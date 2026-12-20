@@ -68,7 +68,7 @@ A background job splits notes into passages, assigns each passage to one or more
 
 **Model:** a cheap hosted non-frontier model (for example Qwen) through an API at launch. Sorting and summarizing need no frontier reasoning. Self-hosting or on-demand GPUs are deferred until volume justifies them.
 
-> **Note (2026-12-20):** after the hosted-Qwen research, the founder chose Gemini Flash on Google Cloud, called from Cloud Functions through Vertex AI. See [Model and provider](topics-architecture.md#model-and-provider).
+> **Note (2026-12-20):** after the hosted-Qwen research, the founder chose Gemini on Google Cloud, called from Cloud Functions through Vertex AI, and picked Gemini 3.5 Flash-Lite over 3.8 Flash. See [Model and provider](topics-architecture.md#model-and-provider).
 
 **Corrections:** users can move a passage to another topic, remove it, merge two topics, or rename one. Corrections are kept and respected on every rebuild.
 

@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Model:** Gemini 3.8 Flash (Google, released 2 Sep 2026), the founder's choice on 2026-12-20 after the hosted-Qwen research below. It scores 52 to 59 on the Artificial Analysis Intelligence Index, against 36 for Gemini 3.5 Flash-Lite and 25 for the best open Qwen. An eval gate before launch decides whether the cheaper Flash-Lite is good enough for the two sorting steps.
+- **Model:** Gemini 3.5 Flash-Lite (Google, released 21 Jul 2026) for all three AI steps, the founder's choice on 2026-12-20 after comparing it with Gemini 3.8 Flash and hosted Qwen. It scores 36 on the Artificial Analysis Intelligence Index, against 52 to 59 for 3.8 Flash and 25 for the best open Qwen. The model id is a setting; 3.8 Flash is the fallback for failed validations and the upgrade path if the eval shows Flash-Lite's pages fall short.
 - **How it runs:** the Gemini API on **Vertex AI** (Google Cloud's AI service, inside the same Firebase project), called from the Topics worker in Cloud Functions with the functions' own service account. No API key, no new vendor, same bill. Firebase AI Logic is built for calls from the browser or phone, so it doesn't fit a background job that also runs on MCP and sync writes.
 - **Pipeline:** a background worker in `notedude_mcp` (the existing Firebase Functions codebase) runs *split → chunk → assign → compile → validate → store*. Splitting is deterministic code; only changed text reaches the model.
 - **When pages rebuild:** two minutes after the user stops changing notes, and at most ten minutes after the first unbuilt change while they keep writing. Opening Topics mode with pending changes builds at once. Not on every save: the editor saves every 500 ms while typing.
 - **Caching:** content hashes at every step (block, passage, topic input), so unchanged text never goes to the model twice and duplicate jobs do nothing. Vertex AI's own prompt cache is turned off for privacy, so every model call pays full input price. The web app reads finished pages from Firestore with its offline cache, so reading Topics never calls a model.
 - **Trust:** every compiled line must cite passages that exist, and numbers, dates, emails, URLs and tags in a line must appear word for word in its sources. Lines that fail are dropped, not shown. User corrections are applied in code after the model, so the model can never undo them.
 - **Privacy:** Topics is opt-in, notes with an exclusion tag are never sent, and turning Topics off deletes everything it derived. Note text goes only to Google, which already stores every note; Google doesn't train on it, and Vertex AI's prompt cache is turned off. One thing remains: Google may log prompts to detect abuse under its Cloud terms, which the privacy policy must say. Notes themselves are never written by the worker.
-- **Cost:** on Gemini 3.8 Flash at the January 2027 list price, about **$8 per month for a typical user and $32 for a heavy writer** (half that until 31 Dec 2026). Flash-Lite would be about $2 and $8; hosted Qwen about $0.30 and $1.30. Cost did not pick the model (project rule), but a heavy writer on Flash costs more than the proposed founding-member price, so per-user budgets matter.
+- **Cost:** on Gemini 3.5 Flash-Lite, about **$2 per month for a typical user and $8 for a heavy writer**. 3.8 Flash would be about $8 and $32 from January 2027; hosted Qwen about $0.30 and $1.30. A typical user fits under the proposed founding-member price (about $2.50 a month); a heavy writer doesn't, so per-user budgets still matter.
 
 ## Contents
 
@@ -46,15 +46,16 @@ These facts constrain the design (checked in the repos on 2026-12-20):
 
 ## Model and provider
 
-> **Decision history:** the first draft of this proposal (2026-12-20) recommended Qwen4-35B-A3B on DeepInfra, as the spec suggested a hosted Qwen model. The same day the founder chose Gemini Flash on Google Cloud, deployed the simplest way, ideally through Firebase. The Qwen research stays below as the documented alternative.
+> **Decision history:** the first draft of this proposal (2026-12-20) recommended Qwen4-35B-A3B on DeepInfra, as the spec suggested a hosted Qwen model. The same day the founder chose Gemini Flash on Google Cloud, deployed the simplest way, ideally through Firebase, and then, after seeing the price difference, **Gemini 3.5 Flash-Lite** over 3.8 Flash. The Qwen research stays below as the documented alternative.
 
-### Recommendation: Gemini 3.8 Flash on Vertex AI, called from Cloud Functions
+### Decision: Gemini 3.5 Flash-Lite on Vertex AI, called from Cloud Functions
 
-**Model: Gemini 3.8 Flash** for all three AI steps, with the eval gate deciding whether Gemini 3.5 Flash-Lite is good enough for chunk and assign.
+**Model: Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) for all three AI steps, chosen by the founder on 2026-12-20. **Fallback: Gemini 3.8 Flash** in the same project, used only for a compile that still fails validation after a retry, and as the upgrade path.
 
-- **Quality:** Artificial Analysis Intelligence Index 52 at low thinking, 57 at medium, 59 at high, against 36 for 3.5 Flash-Lite and 25 for Qwen4-35B-A3B. About 300 output tokens per second.
-- **Settings:** the lowest thinking level for chunk and assign; low thinking for compile, raised to medium on a validation retry. Request structured output with a response schema, and still validate, because output can be cut off at the token limit.
-- **Price:** $0.75 / $3.75 per million tokens in / out until 31 Dec 2026, then $1.50 / $7.50 on the global endpoint, 10% more on a regional one. See [Cost per active user](#cost-per-active-user).
+- **Quality:** Artificial Analysis Intelligence Index 36, against 52 to 59 for 3.8 Flash and 25 for Qwen4-35B-A3B. About 350 output tokens per second, the fastest of the three. The eval measures how much the lower score costs in filing accuracy and page faithfulness; the line checker catches made-up details whichever model writes the page.
+- **Settings:** thinking levels are `MINIMAL` (the default), `LOW`, `MEDIUM` and `HIGH`. Use `MINIMAL` for chunk and assign, `LOW` for compile, raised to `MEDIUM` on a validation retry. Request structured output with a response schema, and still validate, because output can be cut off at the token limit. 1M-token context, up to about 66k output tokens.
+- **Price:** $0.30 / $2.50 per million tokens in / out on the global endpoint, 10% more on a regional one ($0.33 / $2.75); Flex and batch at half. See [Cost per active user](#cost-per-active-user).
+- **Region:** Google's locations page lists the model for the global endpoint and the US regions; confirm `us-central1` (or the PROD Firestore region) when Vertex AI is turned on, and use the global endpoint only if the region lacks it.
 - **Lifecycle:** Google retires Gemini versions on Vertex AI (2.5 Pro, Flash and Flash-Lite were shut down on 20 Oct 2026, with 3.x replacements named). Plan an upgrade about once a year: the model id is configuration, recorded on every page, and the eval reruns before each switch.
 
 **How it is called.** The worker uses the `@google/genai` SDK in Vertex AI mode, authenticated as the Cloud Functions service account. It calls the regional endpoint in the same region as Firestore, so processing stays there; the global endpoint is 10% cheaper but may run anywhere.
@@ -89,7 +90,7 @@ There is no API key, no secret and no new vendor account. Usage bills to the pro
 
 ### Fallback and alternatives
 
-- **Automatic:** retry with backoff, then the other endpoint (global) or Gemini 3.5 Flash-Lite in the same project. If those fail too, the previous page stays, marked stale. There is no automatic fallback to another company, because that would send note text to a second sub-processor without the user knowing.
+- **Automatic:** retry with backoff, then the other endpoint (global) or Gemini 3.8 Flash in the same project. If those fail too, the previous page stays, marked stale. There is no automatic fallback to another company, because that would send note text to a second sub-processor without the user knowing.
 - **Documented alternative: Qwen** (research below). Same `TopicModel` port with an OpenAI-compatible adapter. About 25 times cheaper than Flash, lower on the quality index, and it adds a sub-processor and an API key. Switching is a configuration change plus a privacy policy update.
 - **Later:** self-deploying an open model in Vertex AI Model Garden inside our own project. That pays for GPU endpoints around the clock, so it's only worth it at volume.
 
@@ -334,7 +335,7 @@ Before launch, and again on every model or prompt change:
 
 - **Data:** 30 to 50 synthetic accounts, never real notes. A long running note, many short notes, task lists, meeting notes, client names that overlap, checklists and tables (structured notes were a Mem complaint), several languages, and injection payloads, all hand-labelled with the right topics.
 - **Measures:** assignment precision and recall; topics per 100 passages (sprawl); citation validity (must be 100% after validation); share of lines dropped; faithfulness judged by a stronger model plus human spot checks; how much a page changes after a one-line edit (stability); p95 build time; cost per build.
-- **Candidates:** Gemini 3.8 Flash for all steps; Gemini 3.5 Flash-Lite for chunk and assign (and for compile, to see the gap); Qwen4-35B-A3B on DeepInfra as the documented alternative. Flash ships unless Flash-Lite matches it on a step, in which case that step moves to Flash-Lite.
+- **Candidates:** Gemini 3.5 Flash-Lite for all steps (the founder's choice, ships unless it fails the bar below); Gemini 3.8 Flash as the quality reference; Qwen4-35B-A3B on DeepInfra as the documented alternative. If Flash-Lite misses the bar on a step, that step moves to 3.8 Flash and the founder sees the cost change first.
 - **Blocked calls:** count calls blocked by Gemini's built-in protections per 1,000 passages, with and without the number masking, on sensitive but ordinary notes (health, money, legal, fiction).
 - **Where it runs:** the eval needs Vertex AI turned on in DEV and a service account. This cloud session has no Google credentials, so it runs in DEV after setup, or from the founder's Mac.
 
@@ -344,17 +345,17 @@ Assumptions for a **heavy writer**: 12 builds a day; per build one chunk call (2
 
 | Model (price per M tokens in / out, regional endpoint) | Heavy writer, per month | Typical, per month | First backfill of 500 notes |
 |---|---|---|---|
-| **Gemini 3.8 Flash** from 1 Jan 2027 ($1.65 / $8.25) | **$31.80** | **$7.95** | $3.63 |
+| Gemini 3.8 Flash from 1 Jan 2027 ($1.65 / $8.25) | $31.80 | $7.95 | $3.63 |
 | Gemini 3.8 Flash at the intro price until 31 Dec 2026 ($0.825 / $4.125) | $15.90 | $3.97 | $1.82 |
 | Gemini 3.5 Flash-Lite for chunk and assign, 3.8 Flash for compile | $25.60 | $6.40 | about $3 |
-| Gemini 3.5 Flash-Lite for everything ($0.33 / $2.75) | $8.38 | $2.09 | $0.95 |
+| **Gemini 3.5 Flash-Lite for everything, the decision ($0.33 / $2.75)** | **$8.38** | **$2.09** | $0.95 |
 | Qwen4-35B-A3B on DeepInfra, the alternative ($0.06 / $0.36) | $1.27 | $0.32 | $0.14 |
 
-- **Compile dominates:** it is about two thirds of input and most of output, so moving only the sorting steps to Flash-Lite saves little.
+- **Compile dominates:** it is about two thirds of input and most of output, so if the eval moves only compile to 3.8 Flash, most of Flash's cost comes back.
 - **Global endpoint:** 10% cheaper, but processing may leave the region.
 - **Weekly free tier** (one build a week, Vertex AI batch at half price): about $0.76 per month on Flash, $0.21 on Flash-Lite.
 - **Firebase** (trigger runs, queue writes, tasks, page writes): a few cents per heavy user per month.
-- **Against pricing:** the proposed founding-member price is $30 a year, about $2.50 a month. On Flash a typical user costs about three times that and a heavy writer about thirteen times. The per-user daily budget, the weekly tier for free users and the eval's Flash-Lite check are the levers.
+- **Against pricing:** the proposed founding-member price is $30 a year, about $2.50 a month. On Flash-Lite a typical user costs a bit less than that and a heavy writer about three times as much. On 3.8 Flash it would be three and thirteen times. The per-user daily budget and the weekly tier for free users are the levers.
 
 ## Where the code goes
 
@@ -387,7 +388,7 @@ These are recommendations for the founder to accept or change.
 | Can a passage belong to several topics? | Yes, up to three, one of them primary. A meeting note about a client and a project belongs to both. More than three dilutes pages. |
 | Does the user approve new topics? | No approval queue, which would bring filing back. The AI creates topics, but a topic stays hidden until two passages from two notes support it, then shows a "new" badge. Dismissing one is a single key and its title is never proposed again. |
 | How are corrections shown and undone? | A "placed by you" mark per line, a corrections list per topic, `⌘Z` right away or undo from the list later. See [Corrections](#corrections). |
-| Which model and provider, and cost per active user? | Gemini 3.8 Flash on Vertex AI in the same Firebase project (founder's choice, 2026-12-20), called from Cloud Functions. The eval may move chunk and assign to 3.5 Flash-Lite. About $8 per month typical and $32 heavy at 2027 prices. |
+| Which model and provider, and cost per active user? | **Decided (2026-12-20):** Gemini 3.5 Flash-Lite on Vertex AI in the same Firebase project, called from Cloud Functions, with 3.8 Flash as fallback. About $2 per month typical and $8 heavy. |
 | Name for the long running note | Product naming, not architecture. Left open. |
 | *(new)* Opt-in? | Yes: nothing is sent to a model until the user turns Topics on. |
 | *(new)* Before or after billing? | #173 makes everything free at launch. If Topics ships first, everyone gets live rebuilds under the per-user budget; the weekly tier waits for billing. |
@@ -400,9 +401,9 @@ These are recommendations for the founder to accept or change.
 |---|---|
 | Wrong or over-eager filing (Mem's reputation) | Support threshold for new topics, citations on every line, corrections that always win, consolidation pass, eval measures for sprawl |
 | Made-up details | Exact-token check, dropped lines, previous page kept on failure |
-| Vertex AI outage | Other endpoint or Flash-Lite in the same project; otherwise pages stay readable and marked stale |
+| Vertex AI outage | Other endpoint or 3.8 Flash in the same project; otherwise pages stay readable and marked stale |
 | Model retired (Google shut down Gemini 2.5 on Vertex AI on 20 Oct 2026) | Model id in configuration and on every page, eval rerun before each upgrade, tested recompile path, Qwen adapter as the exit |
-| Model cost above subscription price | Per-user daily budget, weekly tier for free users, Flash-Lite where the eval allows |
+| Model cost above subscription price | Flash-Lite by default, per-user daily budget, weekly tier for free users |
 | Calls blocked by Gemini's built-in filters | Masking of account and id numbers before sending, visible "couldn't summarise" line, blocked-call rate in the eval |
 | Cost runaway or abuse | Per-user budget, global cap with alerts, kill switch, separate backfill queue |
 | Privacy perception | Opt-in, no new company sees notes, Vertex AI caching off, exclusion tag, no stored text in passages, full delete on opt-out, privacy policy that names abuse-monitoring logging |
@@ -419,7 +420,8 @@ These are recommendations for the founder to accept or change.
 
 Gemini and Vertex AI:
 
-- [Vertex AI generative AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) (Gemini 3.8 Flash intro and 2027 prices, 3.5 Flash-Lite, batch)
+- [Vertex AI generative AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) (Gemini 3.5 Flash-Lite, 3.8 Flash intro and 2027 prices, batch)
+- [Vertex AI: Gemini 3.5 Flash-Lite model page](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-5-flash-lite) (model id, thinking levels), [Vertex AI locations](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations), [Requesty: Vertex 3.5 Flash-Lite](https://www.requesty.ai/models/vertex/gemini-3.5-flash-lite) (1M context, 66k output, Flex price), [tokencost: 3.5 Flash-Lite launch and price](https://tokencost.app/blog/gemini-3-5-flash-lite-price-increase) (21 Jul 2026, regional +10% from 1 Jul 2026)
 - [Artificial Analysis: Gemini 3.8 Flash](https://artificialanalysis.ai/articles/gemini-3-8-flash), [Gemini 3.6 Flash and 3.5 Flash-Lite](https://artificialanalysis.ai/articles/gemini-3-6-flash-3-5-flash-lite-halving-time)
 - [Vertex AI model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
 - [Vertex AI zero data retention](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/vertex-ai-zero-data-retention) (training, caching, `cacheConfig`, abuse monitoring)
