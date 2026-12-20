@@ -1,7 +1,7 @@
 {
   "projects": {
-    "default": "notedude2",
-    "production": "notedude2",
-    "staging": "notedude2-staging"
+    "default": "client-david-website-agent",
+    "dev": "client-david-website-agent",
+    "production": "notedude-mcp"
   }
 }

@@ -2,8 +2,8 @@
  * Which Google sign-in flow a client should use.
  *
  * `signInWithPopup` is right for every client but one, and is the only flow that reliably
- * completes on this deployment. The app is served from `notedude2.web.app` /
- * `app.notedude.app` while Firebase's `authDomain` is `notedude2.firebaseapp.com`, so
+ * completes on this deployment. The app is served from `app.notedude.app` while Firebase's
+ * `authDomain` is `<project>.firebaseapp.com`, so
  * `signInWithRedirect` has to hand the credential back by reading state through a hidden
  * iframe at `https://<authDomain>/__/auth/iframe` — a third origin. Chrome 115+ partitions
  * third-party storage, so that iframe reads nothing, `getRedirectResult()` resolves empty,
@@ -35,7 +35,8 @@ export function prefersRedirect(win: Window | undefined = globalThis.window): bo
 }
 
 /** The domain Firebase hosts its auth handler on by default; the SDK's own choice. */
-export const DEFAULT_AUTH_DOMAIN = "notedude2.firebaseapp.com";
+// Production's (notedude-mcp, #338); firebase.ts always passes the build's own values.
+export const DEFAULT_AUTH_DOMAIN = "notedude-mcp.firebaseapp.com";
 
 /**
  * Hosts that serve `/__/auth/handler` and `/__/auth/iframe` themselves (Firebase Hosting does
@@ -43,7 +44,7 @@ export const DEFAULT_AUTH_DOMAIN = "notedude2.firebaseapp.com";
  * authorized redirect URI on the OAuth client. Both are console steps (#260), so this list is
  * what must match the console.
  */
-export const SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app", "notedude2.web.app"];
+export const SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app"];
 
 /**
  * The `authDomain` to initialise Firebase with.

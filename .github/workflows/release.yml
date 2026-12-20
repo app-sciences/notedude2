@@ -1,0 +1,189 @@
+# Release to production (#338): deploys a commit that is already running on DEV to production,
+# then tags it. Nothing else deploys to production: a merge to main reaches DEV only (CI).
+#
+# Run it from Actions > "Release to production" > Run workflow (on main), or:
+#   gh workflow run release.yml
+# To roll back, or to deploy an earlier release again: gh workflow run release.yml -f redeploy=<tag>
+#
+# The deploy job runs in the `production` environment, whose required reviewer approves it
+# before anything goes live (Settings > Environments > production).
+name: Release to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      redeploy:
+        description: "Roll back: an earlier release tag to deploy again, for example v2026.12.20. Leave empty to release what is on main."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REDEPLOY: ${{ inputs.redeploy }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on the main branch."
+            exit 1
+          fi
+
+          # Rolling back: deploy the commit an existing tag points at. No new tag, and no DEV
+          # check, because that commit was already released.
+          if [ -n "$REDEPLOY" ]; then
+            if ! sha="$(git rev-parse --verify --quiet "refs/tags/${REDEPLOY}^{commit}")"; then
+              echo "::error::There is no tag named ${REDEPLOY}."
+              exit 1
+            fi
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "Redeploying ${REDEPLOY} (${sha}) to production." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          sha="$GITHUB_SHA"
+          # Only a commit that DEV has already deployed successfully can be released.
+          dev_ok=false
+          for id in $(gh api "repos/${GITHUB_REPOSITORY}/deployments?sha=${sha}&environment=dev" --jq '.[].id'); do
+            state="$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses" --jq '.[0].state // empty')"
+            if [ "$state" = "success" ]; then dev_ok=true; fi
+          done
+          if [ "$dev_ok" != true ]; then
+            echo "::error::Commit ${sha} has not been deployed to DEV successfully. Wait for the CI run on main to finish its deploy-dev job, then release."
+            exit 1
+          fi
+
+          already="$(git tag --points-at "$sha" --list 'v*' | head -n 1)"
+          if [ -n "$already" ]; then
+            echo "::error::Nothing new to release: ${already} is already this commit."
+            exit 1
+          fi
+
+          tag="$(git tag --list | bash scripts/next-release-tag.sh)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${tag} (${sha}), the commit that is running on DEV." >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    needs: plan
+    environment:
+      name: production
+      url: https://app.notedude.app
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_HOSTING_SITE: ${{ vars.FIREBASE_HOSTING_SITE }}
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The production build always talks to PRODUCTION_PROJECT_ID (src/lib/firebaseConfig.ts),
+      # so refuse to publish it into any other project: a mis-set variable fails here.
+      - name: Check the production environment is configured
+        env:
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+        run: |
+          missing=""
+          for name in FIREBASE_PROJECT_ID FIREBASE_HOSTING_SITE GCP_WIF_PROVIDER; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The 'production' environment is missing these variables:${missing}. See 'Deployment' in the README."
+            exit 1
+          fi
+          expected="$(node --input-type=module -e "const m = await import('./src/lib/firebaseConfig.ts'); console.log(m.PRODUCTION_PROJECT_ID)")"
+          if [ "$FIREBASE_PROJECT_ID" != "$expected" ]; then
+            echo "::error::The production build is for project ${expected}, but the 'production' environment's FIREBASE_PROJECT_ID is ${FIREBASE_PROJECT_ID}."
+            exit 1
+          fi
+
+      - run: npm ci
+
+      # Monitoring (#206). The DSN is a public client identifier, so a repo variable is
+      # enough; the auth token is a secret and only used to upload source maps. All are
+      # optional — unset, the build skips Sentry or the upload and still succeeds.
+      # Analytics (#207). The measurement ID is public by design, so a repo variable is
+      # enough. Unset, the build simply omits Google Analytics.
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_APP_ENV: production
+          NEXT_PUBLIC_RELEASE: ${{ needs.plan.outputs.sha }}
+          NEXT_PUBLIC_SENTRY_ENVIRONMENT: production
+          NEXT_PUBLIC_SENTRY_DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          NEXT_PUBLIC_GA_MEASUREMENT_ID: ${{ vars.NEXT_PUBLIC_GA_MEASUREMENT_ID }}
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: github-deploy@${{ vars.FIREBASE_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Deploy hosting, rules and indexes to production
+        run: |
+          npx --yes firebase-tools@15.37.0 target:apply hosting app "$FIREBASE_HOSTING_SITE" --project "$FIREBASE_PROJECT_ID"
+          npx --yes firebase-tools@15.37.0 deploy --only hosting:app,firestore,storage --project "$FIREBASE_PROJECT_ID" --non-interactive --message "$RELEASE_SHA"
+
+      # Sentry stays inert until it is provisioned (#222). Say so on the run page rather than
+      # letting a silent build look like monitoring is on.
+      - name: Report monitoring configuration
+        if: always()
+        run: |
+          {
+            echo "### Monitoring"
+            if [ -n "$DSN" ]; then echo "- Sentry: on (release \`$RELEASE_SHA\`)"; else echo "- Sentry: **off** (repo variable NEXT_PUBLIC_SENTRY_DSN not set, #222)"; fi
+            if [ "$HAS_TOKEN" = "true" ]; then echo "- Source maps: uploaded"; else echo "- Source maps: **not uploaded** (secret SENTRY_AUTH_TOKEN not set)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DSN: ${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
+          HAS_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN != '' }}
+
+  # Tag only after production is up, so a failed deploy never uses up a tag.
+  tag:
+    needs: [plan, production]
+    if: needs.plan.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "$TAG" --generate-notes
