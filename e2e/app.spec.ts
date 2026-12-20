@@ -1654,7 +1654,7 @@ test.describe("Archive note (Shift+Y)", () => {
   });
 
   test("Cmd+Y and Ctrl+Y do not archive; the key is Shift+Y (#168 not planned)", async ({ page }) => {
-    await page.keyboard.press("Meta+y");
+    await page.keyboard.press("ControlOrMeta+y");
     await page.keyboard.press("Control+y");
     await expect(page.locator("[data-testid='note-item'][data-archived='true']")).toHaveCount(0);
   });
@@ -2123,6 +2123,76 @@ test.describe("Navigation history (cmd+[ and cmd+])", () => {
   });
 });
 
+test.describe("Navigation history across modes", () => {
+  const selectedTitle = (page: import("@playwright/test").Page) =>
+    page.getByTestId("list-pane").locator("[data-selected='true']").getByTestId("note-item-title").textContent();
+
+  test("⌘[ from search state opens the previous note for editing", async ({ page }) => {
+    await page.keyboard.press("j");
+    const second = await selectedTitle(page);
+    await page.keyboard.press("j");
+    await page.keyboard.press("/");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "search");
+    await page.keyboard.press("Meta+[");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    await expect(page.getByTestId("content-pane").getByRole("textbox")).toBeFocused();
+    expect(await selectedTitle(page)).toBe(second);
+  });
+
+  test("Esc after ⌘[ returns to idle on the note history opened, with focus back on the app", async ({ page }) => {
+    await page.keyboard.press("j");
+    const second = await selectedTitle(page);
+    await page.keyboard.press("j");
+    await page.keyboard.press("Meta+[");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    await expect(page.getByTestId("app")).toBeFocused();
+    expect(await selectedTitle(page)).toBe(second);
+  });
+
+  test("selecting a note after going back drops the forward history", async ({ page }) => {
+    await page.keyboard.press("j");
+    await page.keyboard.press("j");
+    await page.keyboard.press("Meta+[");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("k");
+    const first = await selectedTitle(page);
+    await page.keyboard.press("Meta+]");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    expect(await selectedTitle(page)).toBe(first);
+  });
+
+  test("⌘[ skips a note deleted since it was visited", async ({ page }) => {
+    await page.keyboard.press("j");
+    const second = await selectedTitle(page);
+    await page.keyboard.press("j");
+    const third = await selectedTitle(page);
+    await page.keyboard.press("d");
+    await page.keyboard.press("d");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("list-pane").getByTestId("note-item-title").filter({ hasText: third! })).toHaveCount(0);
+    await page.keyboard.press("Meta+[");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
+    expect(await selectedTitle(page)).toBe(second);
+  });
+
+  test("with nowhere to go, ⌘[ and ⌘] change nothing, not even the mode", async ({ page }) => {
+    const first = await selectedTitle(page);
+    await page.keyboard.press("Meta+[");
+    await page.keyboard.press("Meta+]");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    expect(await selectedTitle(page)).toBe(first);
+  });
+
+  test("Ctrl+[ is not history", async ({ page }) => {
+    await page.keyboard.press("j");
+    const second = await selectedTitle(page);
+    await page.keyboard.press("Control+[");
+    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    expect(await selectedTitle(page)).toBe(second);
+  });
+});
+
 test.describe("Save flash indicator", () => {
   test("selected note row flashes on Escape save", async ({ page }) => {
     await page.keyboard.press("e");
@@ -2140,7 +2210,7 @@ test.describe("Save flash indicator", () => {
     await page.keyboard.press("e");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
 
-    await page.keyboard.press("Meta+Enter");
+    await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
     const selectedItem = page.locator('[data-testid="note-item"][data-selected="true"]');

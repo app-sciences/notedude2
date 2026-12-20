@@ -26,7 +26,7 @@ async function composeNote(page: Page, content: string) {
 }
 
 test.describe("select all text in the note", () => {
-  for (const combo of ["Meta+Shift+A", "Control+Shift+A"]) {
+  for (const combo of ["ControlOrMeta+Shift+A", "Control+Shift+A"]) {
     test(`${combo} selects the note's text and nothing else`, async ({ page }) => {
       await composeNote(page, "zebra stripes\nquagga spots");
 
@@ -47,7 +47,7 @@ test.describe("select all text in the note", () => {
   test("the selection is the whole raw note when viewing Markdown source", async ({ page }) => {
     await composeNote(page, "# Title\n* item");
     await page.keyboard.press("m");
-    await page.keyboard.press("Meta+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
 
     const selected = await selection(page);
     expect(selected).toContain("# Title");
@@ -58,7 +58,7 @@ test.describe("select all text in the note", () => {
     await composeNote(page, "stay put");
     const before = await page.getByTestId("list-pane").getByTestId("note-item-title").count();
 
-    await page.keyboard.press("Meta+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
 
     await expect(app(page)).toHaveAttribute("data-state", "idle");
     await expect(page.getByTestId("list-pane").getByTestId("note-item-title")).toHaveCount(before);
@@ -70,7 +70,7 @@ test.describe("select all text in the note", () => {
     const box = page.getByTestId("content-pane").getByRole("textbox");
     await box.fill("typed text");
 
-    await page.keyboard.press("Meta+Shift+A");
+    await page.keyboard.press("ControlOrMeta+Shift+A");
 
     await expect(app(page)).toHaveAttribute("data-state", "editing");
     await expect(box).toHaveValue("typed text");
