@@ -287,7 +287,7 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["/",       "open search"],
     ["⏎",       "apply search filter"],
     ["Esc",     "apply filter and exit search"],
-    ["Esc Esc", "clear filter"],
+    ["Esc Esc", "clear filter and return to where you were (⌘[ back to the found note)"],
   ]],
   ["formatting (while editing)", [
     ["⌥⌘1",     "title"],
@@ -419,6 +419,10 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   // The tag being replaced, and the query/filter to put back if the prompt is cancelled.
   const [substituteSource, setSubstituteSource] = useState<string | null>(null);
   const savedSearchRef = useRef<{ query: string; filter: string }>({ query: "", filter: "" });
+  // The note selected when a search was opened from an unfiltered list. Clearing the filter
+  // (Esc Esc) returns here, instead of leaving you deep in the list on whatever the search
+  // found (#318).
+  const preSearchIdRef = useRef<string | null>(null);
   const [tagDropdownDismissed, setTagDropdownDismissed] = useState(false);
   const [editorTagIndex, setEditorTagIndex] = useState(-1);
   const [editorTagDismissed, setEditorTagDismissed] = useState(false);
@@ -715,6 +719,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     setSubstituteSource(null);
     setFilterQuery("");
     setActiveFilter("");
+    preSearchIdRef.current = null;
     setSelectedTagIndex(-1);
     setAppState("idle");
   }, []);
@@ -1198,6 +1203,30 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     setNotice(text);
     noticeTimerRef.current = setTimeout(() => { noticeTimerRef.current = null; setNotice(""); }, 5_000);
   }, []);
+
+  // Opening search remembers where you are, but only from an unfiltered list: refining an
+  // applied filter keeps the place remembered before the first search.
+  const openSearch = useCallback(() => {
+    if (!activeFilter.trim()) preSearchIdRef.current = selectedId || null;
+    setAppState("search");
+  }, [activeFilter, selectedId]);
+
+  // Esc Esc: drop the filter and go back to the note selected before the search (#318). The
+  // found note is the previous entry in ⌘[ history, and the mode line says so. With nowhere
+  // to go back to, and the selection below the top, the hint offers 1 instead.
+  const clearFilter = useCallback(() => {
+    setActiveFilter("");
+    setFilterQuery("");
+    const back = preSearchIdRef.current;
+    preSearchIdRef.current = null;
+    if (back && back !== selectedId && notes.some((n) => n.id === back)) {
+      setSelectedId(back);
+      showNotice("filter cleared · ⌘[ back to found note");
+      return;
+    }
+    const top = sortNotes(notes.filter((n) => !isArchived(n)))[0];
+    if (selectedId && top && top.id !== selectedId) showNotice("filter cleared · 1 jumps to top");
+  }, [notes, selectedId, showNotice]);
 
   /**
    * Opens an attachment in a new tab (#259). The tab is opened inside the user's gesture and
@@ -2000,6 +2029,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           e.preventDefault();
           setActiveFilter("");
           setFilterQuery("");
+          preSearchIdRef.current = null;
           createNote([]);
           return;
         }
@@ -2042,7 +2072,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         }
         if (e.key === "/") {
           e.preventDefault();
-          setAppState("search");
+          openSearch();
           return;
         }
         if (tPrefixArmed.current) {
@@ -2058,6 +2088,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           const tag = tagMap[e.key];
           if (tag) {
             e.preventDefault();
+            if (!activeFilter.trim()) preSearchIdRef.current = selectedId || null;
             setActiveFilter(tag);
             setFilterQuery(tag);
             // select first matching note
@@ -2173,8 +2204,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           e.preventDefault();
           const now = Date.now();
           if (now - lastEscRef.current < 500) {
-            setActiveFilter("");
-            setFilterQuery("");
+            clearFilter();
             lastEscRef.current = 0;
           } else {
             lastEscRef.current = now;
@@ -2296,8 +2326,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           e.preventDefault();
           const now = Date.now();
           if (now - lastEscRef.current < 500) {
-            setActiveFilter("");
-            setFilterQuery("");
+            clearFilter();
             lastEscRef.current = 0;
           } else {
             lastEscRef.current = now;
@@ -2341,7 +2370,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent]);
+  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent, openSearch, clearFilter]);
 
   // Caps Lock is only readable off an event, so every key and click refreshes it (#232).
   const [capsLock, setCapsLock] = useState(false);
@@ -2500,7 +2529,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             setTagDropdownDismissed(false);
           }}
           active={appState === "search" || appState === "substitute"}
-          onActivate={() => setAppState("search")}
+          onActivate={openSearch}
           inputRef={searchRef}
           substitute={
             appState === "substitute" && substituteSource
