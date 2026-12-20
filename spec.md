@@ -19,13 +19,13 @@ notedude runs on phones as an installable PWA (#108).
 Below a **640px** viewport the three-pane layout cannot fit, so the list and content panes are shown **one at a time**:
 
 - The list pane opens first, at full width. The content pane and the vertical rule between panes are not rendered
-- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `i` key to hand, and the list offers nothing to select or copy). On desktop a click only selects. Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
+- Tapping a note in the list opens it **in the editor, in Editing State** (a phone has no `e` key to hand, and the list offers nothing to select or copy). On desktop a click only selects. Once in a note, `← notes` (`Esc`) saves and returns to the list; the read-only pane is not reachable on a phone, which is why tapping the pane has no edit behaviour to specify there
 - A toolbar (`data-testid="mobile-toolbar"`) sits above the footer carrying the two actions that are otherwise keyboard-only:
   - **`$ new note█`** (`data-testid="mobile-compose"`) in list view — equivalent to `c`, and inherits the active filter's tags the same way
   - **`$ cd ..`** (`data-testid="mobile-back"`) in content view — equivalent to `Esc`: it commits the edit, then returns to the list
   - Both are drawn as shell prompts, not boxed buttons: a dim `$`, the command, and (on compose) a blinking block cursor that holds still under `prefers-reduced-motion`. They remain real `<button>`s spanning the row, at least 44px tall
   - **`[keys]`** (`data-testid="mobile-keys-toggle"`) at the right of the toolbar, idle state only, opens the **command keypad**
-- **Command keypad** (`data-testid="command-keypad"`): a pad of exactly the keys that do something in idle state — `c C i / o ?`, `j k z Z p P Y`, `t d n l m`, `esc` and `↵` — and no alphabet, so it can command a note but not type into one. Each tap dispatches the same `keydown` a hardware key would, so chords (`t` `t`) and shifted commands (`C`, `Z`) behave identically and no command is implemented twice. The pad takes no focus, so it never raises the native keyboard. It shows only in idle state (editing and searching use the native keyboard) and its open/closed choice is remembered per device (`localStorage` `notedude:keypad`)
+- **Command keypad** (`data-testid="command-keypad"`): a pad of exactly the keys that do something in idle state — `c C e i / o ?`, `j k z Z p P Y`, `t d n l m`, `esc` and `↵` — and no alphabet, so it can command a note but not type into one. Each tap dispatches the same `keydown` a hardware key would, so chords (`t` `t`) and shifted commands (`C`, `Z`) behave identically and no command is implemented twice. The pad takes no focus, so it never raises the native keyboard. It shows only in idle state (editing and searching use the native keyboard) and its open/closed choice is remembered per device (`localStorage` `notedude:keypad`)
 - **Search field**: tapping it must raise the keyboard on iOS, which only does so for an input that is focused and not read-only *inside the tap*. The field is read-only in idle, so the tap handler makes it editable and re-focuses it synchronously, before the app moves to search state
 - Entering editing by any route — including `c` from a hardware keyboard on a narrow window — surfaces the content pane
 - At 640px and above the layout, the toolbar, and every keyboard shortcut are **unchanged**
@@ -144,12 +144,12 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
 ### 2. Editing State (ES)
 - Note content is editable in the Content Pane
 - Keyboard shortcuts are intercepted only for exit commands
-- **Editing opens with `i`, and only with `i`** (Vim's insert key, #217, #304). Never with
-  `Enter`: it is the reflex key, and in Editing State every bare key types instead of
-  commanding, so an accidental entry reads as the keyboard having stopped working (#155).
-  `Enter` keeps one meaning per state and none of them switch modes: a newline in the
-  editor, apply-filter in search, nothing at all in idle. `e` is not an edit key (#304): in
-  Vim it is a motion, and it does nothing in Idle State.
+- **Editing opens with `e` or `i`, never with `Enter`.** `e` is Slack's edit key and the
+  original binding (#155); `i` is Vim's insert key (#217). Both stay (#314, which supersedes the
+  `e` removal proposed in #304). `Enter` is the reflex key, and in Editing State every bare key
+  types instead of commanding, so an accidental entry reads as the keyboard having stopped
+  working. `Enter` keeps one meaning per state and none of them switch modes: a newline in the
+  editor, apply-filter in search, nothing at all in idle.
 
 - **Mode line (#188).** Editing State was only distinguishable from Idle by the caret, which
   is easy to miss on coming back to the app. Copying Vim, a one-line mode line sits at the
@@ -183,7 +183,7 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
   save, the Firestore snapshot that echoes it back (which can be older than what is on
   screen — the user typed on while the write was in flight), and snapshots from other tabs
   or devices all leave the textarea's value and selection alone. The snapshot merge keeps
-  the local copy of **the note on screen in the editor**, however editing was reached — `i`,
+  the local copy of **the note on screen in the editor**, however editing was reached — `e`, `i`,
   a click, `c`, `⌘[` / `⌘]` history navigation, or clicking another note in the list while
   editing. (The last two used to bypass the merge's bookkeeping, so the echo of the user's
   own save erased whatever they had typed since it was sent and threw the caret to the end.)
@@ -210,7 +210,7 @@ App Start → IS
 
 IS → 'c'                    → ES    (new note created, inheriting the active filter's tags)
 IS → 'Shift+C'              → ES    (filter cleared, new blank note created)
-IS → 'i'                    → ES    (selected note becomes editable, cursor at end)
+IS → 'e' or 'i'             → ES    (selected note becomes editable, cursor at end)
 IS → '/'                    → SS    (search bar focused)
 IS → 'Esc Esc'              → IS    (message filter cleared)
 
@@ -234,7 +234,7 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 |------------------|------------|---------------------------------------------|
 | `c`              | IS         | Create new note inheriting the active filter's tags, enter editing state |
 | `Shift+C`        | IS         | Clear the active filter, create a new blank note, enter editing state    |
-| `i`              | IS         | Edit selected note, cursor at end of content (#217; `e` is not bound, #304) |
+| `e` / `i`        | IS         | Edit selected note, cursor at end of content (#155, #217, #314) |
 | `⌘C` / `Ctrl+C`  | IS         | Copy the selected note's full content to the clipboard. With text selected, the browser's own copy runs instead. See **Copying a note** |
 | `Shift+⌘A` / `Shift+Ctrl+A` | IS | Select all the text of the selected note (the note only, not the whole page). The selection can then be copied with `⌘C` |
 | `/`              | IS         | Focus search bar, enter search state        |
@@ -668,7 +668,7 @@ export, the share target, Keep sync.
 ### Preview and source are the modes the app already has
 
 There is no separate preview toggle. **Idle State renders; Editing State shows the source.**
-`i` and `Esc` are the toggle.
+`e`/`i` and `Esc` are the toggle.
 
 The one exception is **`m` (or `⇧⌘M`) in Idle State**, which swaps the rendered view for the
 raw source, read-only — for reading or copying the exact Markdown without risking an edit.
@@ -1174,7 +1174,7 @@ A note `#client-acme Status update...` with `tagPinned = true` will appear first
 
 - **Note selection**: In IS, the selected note's content is displayed in the Content Pane
 - **New note**: Created blank, or seeded with the active filter's tags — see **Composing a Note**
-- **Read-only pane**: In IS, clicking the Content Pane does not enter Editing State, so text can be selected and copied; only `i` enters it
+- **Read-only pane**: In IS, clicking the Content Pane does not enter Editing State, so text can be selected and copied; only `e` / `i` enter it
 - **Discard empty note**: When editing exits and the note holds no text the user wrote — blank, or untouched and tag-only — the note is discarded (removed from the list) rather than kept as a blank entry; discarding a note that had been written into pushes an undo entry, so `z` brings it back (#159)
 - **Editing beats filtering**: The note being edited is always shown in the List Pane, even when it does not match the active filter — see **Composing a Note**
 - **Filter**: When a message filter is active, only matching notes appear in the List Pane. Filtering is incremental — the note list updates live as the user types in the search bar
@@ -1615,7 +1615,7 @@ behaviour where it is settled; the tests that cover the old behaviour change wit
 
 | Issue | Decided change | Status of this spec |
 |---|---|---|
-| #304 | `e` is no longer an edit key; `i` is the only key into Editing State. Desktop click only selects | Applied above. `e2e/edit-key.spec.ts` still covers `e` until #304 ships |
+| #304 | Desktop click only selects, never enters Editing State (the `e` removal it also proposed is superseded by #314: `e` and `i` both stay) | Already the specified behaviour (**Mobile Support**, **Behaviors**); #304 tracks a hard-to-reproduce production report |
 | #303 | Donate moves from `Shift+D` to `⌘D` / `Ctrl+D`, usable from any state | Applied above. The *Donate Shortcut* tests in `e2e/app.spec.ts` still press `Shift+D` until #303 ships |
 | #224 | Analytics consent prompt | Applied above, except which visitors see it |
 | #312 | `⌘K` / `Ctrl+K` command palette: type an intent, pick an action, see its shortcut | Specified in #312; moves here when its design is final |
