@@ -1,4 +1,6 @@
-# Quadrant — Product Specification
+# Proposal: ToDude ("Quadrant") task manager
+
+> **Not part of the NoteDude spec.** This is a separate product idea and not a NoteDude launch feature. NoteDude's task lists are the `#tasks-*` tags specified in [`spec.md`](../../spec.md) (inbox, today, nearterm, longterm, done). Related: #307.
 
 **Version:** 0.1 (Draft)
 **Status:** In Progress
