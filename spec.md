@@ -138,10 +138,12 @@ Both headers carry `export` and `import` links (`data-testid="export-link"` / `"
 - Keyboard shortcuts are intercepted only for exit commands
 - **An existing note becomes editable only with `e` or `i` (#327).** Nothing else puts a note
   that already exists into Editing State: not `Enter`, a click, a double-click, focus or blur,
-  clearing the search, or `⌘[` / `⌘]` from Idle or Search. Creating a note opens the new note
+  clearing the search, or `⌘[` / `⌘]`. Creating a note opens the new note
   for editing (`c`, `Shift+C`, the compose button, a share). Two further routes exist because
-  there is no keyboard: a **touch** tap on a note in the single-pane (phone) layout, and
-  `⌘[` / `⌘]` pressed **while already editing**, which keep editing on the target. A mouse click
+  there is no keyboard: a **touch** tap on a note in the single-pane (phone) layout, and clicking
+  another note in the list **while already editing**, which saves the note being left and keeps
+  editing on the target (#169). `⌘[` / `⌘]` always land out of Editing State, even when pressed
+  while editing (#328). A mouse click
   in a narrow desktop window only selects. Pinned by `src/lib/keymap.test.ts` (no key but
   `e`, `i`, `c`, `Shift+C` enters Editing from Idle or Search) and `e2e/edit-entry.spec.ts`.
 - **Editing opens with `e`, never with `Enter`.** `Enter` is the reflex key — pressed after
@@ -214,12 +216,12 @@ App Start → IS
 IS → 'c'                    → ES    (new note created, inheriting the active filter's tags)
 IS → 'Shift+C'              → ES    (filter cleared, new blank note created)
 IS → 'e' / 'i'              → ES    (selected note becomes editable, cursor at end)
-IS → '⌘[' / '⌘]'            → IS    (previous / next note selected; never editable, #327)
+IS/SS → '⌘[' / '⌘]'         → IS    (previous / next note selected; never editable, #327)
 IS → '/'                    → SS    (search bar focused)
 IS → 'Esc Esc'              → IS    (message filter cleared)
 
 ES → 'Esc'                  → IS    (edits saved)
-ES → '⌘[' / '⌘]'            → ES    (edits saved, previous / next note opened in the editor)
+ES → '⌘[' / '⌘]'            → IS    (edits saved, previous / next note selected, #328)
 ES → 'Cmd/Ctrl + Enter'     → IS    (edits saved)
 ES → window loses focus     → IS    (edits saved, same as Esc — #187)
 ES → 15 min without input  → IS    (edits saved — inactivity timeout, #160)
@@ -268,7 +270,7 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `Shift+I`        | IS         | Import notes from a backup file (opens the file picker) — see **Export / Import** |
 | `m` / `Shift+⌘M` / `Shift+Ctrl+M` | IS | Toggle the selected note between rendered and raw Markdown, read-only (#12) |
 | `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
-| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. From Editing the target opens in the editor; from any other state it is selected and the app is in Idle (#327). See **Navigation history** |
+| `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. Always lands on the target in Idle; an open edit is saved first (#327, #328). See **Navigation history** |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -365,12 +367,13 @@ browser's back and forward buttons with notes for pages.
 - **Every selection is a visit**, however it happened: `j` / `k`, a click, a search, a task
   filter, `c`. A visit is appended after the current position and drops every forward entry.
   Selecting the note already at the current position records nothing.
-- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution). From Editing
-  they save the note being edited and open the target in the editor with the caret at the end.
-  From any other state they **select** the target and leave the app in Idle: only `e` / `i`
-  make an existing note editable (#327). Leaving Search this way keeps the typed query as the
-  filter, as `Esc` does, and cancels a substitution prompt. If the target does not match the
-  filter, the filter is cleared so the target can be shown.
+- `⌘[` / `⌘]` work from **every state** (Idle, Editing, Search, Tag Substitution) and always
+  **select** the target and leave the app in Idle, for consistency: only `e` / `i` make an
+  existing note editable (#327, #328). From Editing the open note is saved first (and an
+  untouched new note discarded, as with `Esc`). Leaving Search this way keeps the typed query
+  as the filter, as `Esc` does, and cancels a substitution prompt. If the target does not match
+  the filter, the filter is cleared so the target can be shown, and the mode line says
+  `filter cleared`.
   They do nothing while an overlay (help, delete confirmation, task-move, attachments) is open.
 - Arriving at a note through history is **not** a visit, so going back and then forward
   returns exactly where the user was.
