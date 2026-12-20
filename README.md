@@ -86,10 +86,21 @@ When `FIREBASE_ROUNDTRIP=true`:
 
 ## Deployment
 
-CI deploys; nobody needs a key. A merge to `main` runs the tests, deploys to DEV, then deploys the
-same commit to PROD (waiting for approval if the `production` environment has a required
-reviewer). Each pull request gets a 14-day preview channel on DEV, linked in a PR comment. See
-`spec.md` (CI, Environments) and #338.
+CI deploys; nobody needs a key. A merge to `main` runs the tests and deploys to DEV. Each pull
+request gets a 14-day preview channel on DEV, linked in a PR comment. See `spec.md` (CI,
+Releases to production, Environments) and #338.
+
+**Releasing to PROD** works like notedude_mcp's: nothing reaches users until you release.
+
+1. Check the change on DEV.
+2. Actions → **Release to production** → Run workflow, on `main` (or `gh workflow run release.yml`).
+   It releases the head of `main`, and only if DEV deployed that exact commit successfully.
+3. Approve the waiting `production` deploy. When it is live, the release is tagged
+   `vYYYY.MM.DD` (`.2`, `.3`, … for more that day), with a GitHub Release listing its changes.
+
+To roll back, run the same workflow with `redeploy` set to an earlier tag, such as
+`gh workflow run release.yml -f redeploy=v2026.12.20`. When an MCP change needs new Firestore or
+Storage rules, release the web app first: it owns the rules.
 
 | Environment | Firebase project | Web app | MCP service |
 |---|---|---|---|
