@@ -105,7 +105,7 @@ Storage rules, release the web app first: it owns the rules.
 | Environment | Firebase project | Web app | MCP service |
 |---|---|---|---|
 | DEV | `client-david-website-agent` | its own Hosting site, `https://<site>.web.app` | the default site, `https://client-david-website-agent.web.app` |
-| PROD | `notedude-mcp` | its own Hosting site, served as `https://app.notedude.app` | the default site, `https://notedude-mcp.web.app` |
+| PROD | `notedude-mcp` | its own Hosting site, served as `https://app.notedude.app` | the default site, served as `https://mcp.notedude.app` |
 
 Each project has its own Auth, Firestore and Storage, shared by the web app and the
 [MCP service](https://github.com/app-sciences/notedude_mcp) in that project. The web app owns
@@ -127,7 +127,9 @@ Per project, as its owner (the MCP repository's README covers its own side):
 1. **Firebase:** a Web app (Project settings, Your apps), Authentication with Google sign-in,
    Firestore, Storage (needs the Blaze plan), and a second Hosting site for the web app
    (`firebase hosting:sites:create <site> --project <project>`). PROD's web app values are
-   built into `src/lib/firebaseConfig.ts`.
+   built into `src/lib/firebaseConfig.ts`. Storage rules deploy to the storage target `main`,
+   which `.firebaserc` maps to each project's `<project>.firebasestorage.app`, so a new project
+   needs its own entry there (#348).
 2. **Keyless deploys:** in Cloud Shell, run notedude_mcp's
    `ops/setup-gcp-deploy.sh <project> <dev|production> notedude_mcp notedude2`. It creates the
    deploy-only account `github-deploy@<project>` and lets only these repositories, in that GitHub
