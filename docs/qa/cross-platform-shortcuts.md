@@ -24,7 +24,7 @@ Mark each cell ✓ (the app acts), ✗ (the browser or OS acts instead), or n/a.
 | 7 | `Shift+Cmd/Ctrl+M` toggles raw Markdown (if Chrome opens the profile menu, record ✗; bare `m` is the primary) | Idle | | | |
 | 8 | `m` toggles raw Markdown | Idle | | | |
 | 9 | `⌘[` / `⌘]` move through note history and the page does not navigate away | Idle, Editing | | n/a | n/a |
-| 10 | Windows/Linux note history key (#298 — not yet decided; record what `Win+[` does) | Idle | n/a | | |
+| 10 | `Alt+←` / `Alt+→` move through note history and the page does not navigate away (#328) | Idle, Editing | n/a | | |
 | 11 | `Cmd/Ctrl+/` opens the help overlay from Idle, Editing and Search | All | | | |
 | 12 | `Cmd/Ctrl+C` with nothing selected copies the whole note; with a selection copies only it | Idle | | | |
 | 13 | `Alt+Cmd/Ctrl+1`, `2`, `3`, `0` set headings (macOS: Option does not type `¡`) | Editing | | | |

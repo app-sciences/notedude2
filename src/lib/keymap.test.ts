@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  resolveKey, nextMode, focusFor, PREFIX_COMMANDS, TASK_FILTERS,
+  resolveKey, nextMode, focusFor, isMacPlatform, PREFIX_COMMANDS, TASK_FILTERS,
   type KeyState, type KeyLike, type Mode, type Overlay, type Prefix, type Command, type CommandType,
 } from "./keymap.ts";
 
@@ -92,6 +92,8 @@ const state = (over: Partial<KeyState> = {}): KeyState => ({
   searchDropdown: { open: false, highlighted: false },
   editorDropdown: { open: false, highlighted: false },
   editorHasHistory: false,
+  mac: true,
+  commandMenu: false,
   ...over,
 });
 
@@ -112,6 +114,9 @@ const GLOBAL: Table = {
   // ⌘[ / ⌘] navigation history (#169 lists it as a way into Editing). Cmd only.
   "Cmd+[": "history",
   "Cmd+]": "history",
+  // ⌘K opens the command menu from every mode (#312). Ctrl+K on Windows and Linux (below);
+  // not Ctrl+K on a Mac, where it is kill-to-end-of-line in text.
+  "Cmd+K": "commandMenu",
   // ⌘/ with Shift is ⌘? on a US layout: not bound.
 };
 
@@ -216,7 +221,7 @@ function plainMods(t: Table, bare: string, cmd: CommandType): Table {
 }
 
 function assertTable(s: KeyState, raw: Table, label: string) {
-  const table: Table = Object.fromEntries(Object.entries(raw).map(([k, v]) => [canon(k), v]));
+  const table: Table = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined).map(([k, v]) => [canon(k), v]));
   for (const k of Object.keys(table)) {
     assert.ok(ALL_KEYS.some((e) => sig(e) === k), `${label}: table names ${k}, which is not in the key universe`);
   }
@@ -234,6 +239,57 @@ function assertTable(s: KeyState, raw: Table, label: string) {
 
 test("Idle: every key press resolves exactly as the shortcut table says, and nothing else is bound", () => {
   assertTable(state(), IDLE, "idle");
+});
+
+// Windows and Linux: Alt+← / Alt+→ are Chrome's (and Slack's) back / forward there, so they
+// walk note history like ⌘[ / ⌘] (#328). On a Mac, Alt+← / Alt+→ move by word and stay unbound.
+const WIN_LINUX_HISTORY: Table = { "Alt+ArrowLeft": "history", "Alt+ArrowRight": "history", "Cmd+K": undefined as unknown as CommandType, "Ctrl+K": "commandMenu" };
+
+test("Windows and Linux: Alt+← / Alt+→ walk note history in every mode, and nothing else changes (#328)", () => {
+  assertTable(state({ mac: false }), { ...IDLE, ...WIN_LINUX_HISTORY }, "idle, win/linux");
+  assertTable(state({ mode: "editing", mac: false }), { ...EDITING, ...WIN_LINUX_HISTORY }, "editing, win/linux");
+  assertTable(state({ mode: "search", mac: false }), { ...SEARCH(), ...WIN_LINUX_HISTORY }, "search, win/linux");
+  assertTable(state({ mode: "substitute", mac: false }), {
+    ...anyMods(plainMods(plainMods(anyMods(SUBSTITUTE, "Escape", "cancelSubstitute"), "ArrowDown", "substituteTagMove"), "ArrowUp", "substituteTagMove"), "Enter", "applySubstitution"),
+    ...WIN_LINUX_HISTORY,
+  }, "substitute, win/linux");
+});
+
+test("Windows and Linux: Alt+← goes back and Alt+→ goes forward", () => {
+  assert.deepEqual(resolveKey(state({ mac: false }), press("Alt+ArrowLeft")), { type: "history", dir: -1 });
+  assert.deepEqual(resolveKey(state({ mac: false }), press("Alt+ArrowRight")), { type: "history", dir: 1 });
+});
+
+test("Mac: Alt+← / Alt+→ are left to word movement in the editor and the search box", () => {
+  for (const mode of ["editing", "search"] as Mode[]) {
+    assert.equal(type(state({ mode }), "Alt+ArrowLeft"), null, mode);
+    assert.equal(type(state({ mode }), "Alt+ArrowRight"), null, mode);
+  }
+});
+
+test("isMacPlatform tells Mac (and iPad) from Windows and Linux", () => {
+  assert.equal(isMacPlatform("MacIntel"), true);
+  assert.equal(isMacPlatform("iPad"), true);
+  assert.equal(isMacPlatform("Win32"), false);
+  assert.equal(isMacPlatform("Linux x86_64"), false);
+  assert.equal(isMacPlatform(""), false);
+});
+
+test("Search: with the command menu showing, arrows move, Enter runs and Esc cancels; everything else types (#312)", () => {
+  const t = anyMods(anyMods(plainMods(plainMods(SEARCH(), "ArrowDown", "commandMove"), "ArrowUp", "commandMove"), "Enter", "commandRun"), "Escape", "commandCancel");
+  assertTable(state({ mode: "search", commandMenu: true }), t, "search, command menu");
+  // The menu wins over a stale tag dropdown and over a pending Esc.
+  assertTable(state({ mode: "search", commandMenu: true, escPending: true, searchDropdown: { open: true, highlighted: true } }), t, "search, command menu over dropdown");
+});
+
+test("⌘K / Ctrl+K open the command menu, which is Search", () => {
+  assert.deepEqual(resolveKey(state({ mode: "editing" }), press("Cmd+K")), { type: "commandMenu" });
+  assert.deepEqual(resolveKey(state({ mac: false }), press("Ctrl+K")), { type: "commandMenu" });
+  for (const mode of ["idle", "editing", "search", "substitute"] as Mode[]) {
+    assert.equal(nextMode(mode, { type: "commandMenu" }), "search", mode);
+  }
+  assert.equal(nextMode("search", { type: "commandRun" }), "idle");
+  assert.equal(nextMode("search", { type: "commandCancel" }), "idle");
 });
 
 test("Idle: the second Esc within the double-press window clears the filter instead", () => {
@@ -465,17 +521,17 @@ test("e / i with no note selected stays in Idle", () => {
 
 /** Every command any key can produce in a mode, and the mode it must leave the app in. */
 const EXPECTED_EXIT: Record<Mode, Partial<Record<CommandType, Mode>>> = {
-  idle: { compose: "editing", composeClean: "editing", edit: "editing", search: "search" },
-  editing: { exitEditing: "idle", history: "idle" },
-  search: { applyFilter: "idle", keepFilter: "idle", clearFilter: "idle", openSubstitute: "substitute", history: "idle" },
-  substitute: { applySubstitution: "idle", cancelSubstitute: "search", history: "idle" },
+  idle: { compose: "editing", composeClean: "editing", edit: "editing", search: "search", commandMenu: "search" },
+  editing: { exitEditing: "idle", history: "idle", commandMenu: "search" },
+  search: { applyFilter: "idle", keepFilter: "idle", clearFilter: "idle", openSubstitute: "substitute", history: "idle", commandMenu: "search", commandRun: "idle", commandCancel: "idle" },
+  substitute: { applySubstitution: "idle", cancelSubstitute: "search", history: "idle", commandMenu: "search" },
 };
 
 test("every command reachable from every state leaves the app in the mode the spec says, and no other", () => {
   const variants: Partial<KeyState>[] = [
     {}, { escPending: true }, { prefix: "t" }, { prefix: "d" }, { prefix: "l" }, { prefix: "r" },
     { searchDropdown: { open: true, highlighted: true } }, { searchDropdown: { open: true, highlighted: false } },
-    { editorDropdown: { open: true, highlighted: true } }, { editorHasHistory: true },
+    { editorDropdown: { open: true, highlighted: true } }, { editorHasHistory: true }, { commandMenu: true },
     { overlay: "help" }, { overlay: "deleteConfirm" }, { overlay: "taskMove" }, { overlay: "attachments" },
   ];
   let checked = 0;

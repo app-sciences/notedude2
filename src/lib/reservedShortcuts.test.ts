@@ -35,6 +35,9 @@ const ACCEPTED: Record<string, Accepted> = {
   // is what the user wants there.
   "mac:Cmd+[": { reason: "App note history (#321) replaces leaving the page while the app has focus" },
   "mac:Cmd+]": { reason: "App note history (#321) replaces leaving the page while the app has focus" },
+  "win/linux:Ctrl+K": { reason: "Command menu (#312), as ⌘K on Mac; Chrome's search-from-anywhere stays in the address bar and its menu" },
+  "win/linux:Alt+ArrowLeft": { reason: "App note history back on Windows/Linux (#328), as ⌘[ on Mac; Chrome's Back would leave the app" },
+  "win/linux:Alt+ArrowRight": { reason: "App note history forward on Windows/Linux (#328), as ⌘] on Mac; Chrome's Forward would leave the app" },
 
   // Checklist and formatting chords, taken only while editing (spec: Checklists).
   "mac:Shift+Cmd+D": { reason: "Done checkbox, only while editing; bookmark-all-tabs is rarely needed there" },
@@ -75,6 +78,8 @@ const base: KeyState = {
   searchDropdown: { open: false, highlighted: false },
   editorDropdown: { open: false, highlighted: false },
   editorHasHistory: false,
+  mac: true,
+  commandMenu: false,
 };
 
 /** Every state a key can meet with no overlay open. */
@@ -97,7 +102,7 @@ function collisions(): Array<{ platform: Platform; r: Reserved; state: string; c
     for (const r of RESERVED.filter((x) => x.platforms.includes(platform))) {
       const press = pressFor(r.chord);
       for (const [state, ks] of STATES) {
-        const cmd = resolveKey(ks, press);
+        const cmd = resolveKey({ ...ks, mac: platform === "mac" }, press);
         if (cmd) out.push({ platform, r, state, command: cmd.type });
       }
     }

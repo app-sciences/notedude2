@@ -40,6 +40,7 @@ test.describe("@notedude/ui gallery", () => {
       "searchbar",
       "searchbar-substitute",
       "tag-dropdown-substitute",
+      "command-menu",
       "tag-dropdown-search",
       "tag-dropdown-editor",
       "note-list",
