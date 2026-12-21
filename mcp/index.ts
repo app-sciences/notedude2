@@ -24,7 +24,7 @@ if (!uid) {
 
 admin.initializeApp({
   credential: admin.credential.applicationDefault(),
-  projectId: "notedude2",
+  projectId: "notedude-mcp",
 });
 
 const db = admin.firestore();

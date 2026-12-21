@@ -12,6 +12,7 @@ import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned
 import { takePendingShare } from "../lib/share";
 import { isPremium } from "../lib/entitlement";
 import { firebaseAttachmentStore, memoryAttachmentStore, type AttachmentStore } from "../lib/attachments";
+import { showAttachment } from "../lib/attachmentOpen";
 import { AttachmentView } from "./AttachmentView";
 import {
   ARCHIVED_TAG,
@@ -25,7 +26,7 @@ import {
 } from "../lib/tags";
 import { backupFilename, buildBackup, importSummary, parseBackup, planImport, serializeBackup } from "../lib/backup";
 import { MAX_NOTE_LENGTH, NoteJournal, SaveTracker, type KV, type SaveStatus } from "../lib/saveSync";
-import { mergeDemoNotes, type DemoConflict } from "../lib/demoMerge";
+import { demoSave, mergeDemoNotes, sameDemoNotes, type DemoConflict } from "../lib/demoMerge";
 import {
   clearHeading,
   colors,
@@ -354,14 +355,6 @@ function loadHistory(key: string | null): { undo: NoteAction[]; redo: NoteAction
     } catch { /* unreadable: start empty */ }
   }
   return { undo: [], redo: [] };
-}
-
-/** Same notes with the same fields, in any order — whether a merge changed anything. */
-function sameDemoList(a: Note[], b: Note[]) {
-  if (a.length !== b.length) return false;
-  const key = (n: Note) => JSON.stringify([n.id, n.content, n.pinned, n.tagPinned, n.createdAt, n.updatedAt, !!n.isNew]);
-  const keys = new Set(a.map(key));
-  return b.every((n) => keys.has(key(n)));
 }
 
 /** Commands the surrounding page can trigger without a keyboard (the account header). */
@@ -1200,17 +1193,32 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     if (selectedId && top && top.id !== selectedId) showNotice("filter cleared · 1 jumps to top");
   }, [notes, selectedId, showNotice]);
 
+  // An opened tab keeps reading its blob: URL (seeking in a recording does), so each one lives
+  // until the account it was read for changes or the app closes, then is revoked.
+  const openedAttachmentUrls = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const urls = openedAttachmentUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, [attachmentStore]);
+
   /**
-   * Opens an attachment in a new tab (#259). The tab is opened inside the user's gesture and
-   * pointed at the file once its URL arrives — opening it after the await would be treated as
-   * a popup and blocked.
+   * Opens an attachment in a new tab (#259), or saves it when its type may not be shown there
+   * (#346). The tab is opened inside the user's gesture and pointed at the file once its bytes
+   * arrive — opening it after the await would be treated as a popup and blocked. The file is
+   * read as the signed-in user and shown from a `blob:` URL, so no shareable link exists.
    */
-  const openAttachment = useCallback((id: string) => {
+  const openAttachment = useCallback(({ id, name }: { id: string; name: string }) => {
     if (!attachmentStore) return;
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
-    attachmentStore.url(id).then(
-      (url) => { if (tab) tab.location.href = url; else window.open(url, "_blank", "noopener"); },
+    attachmentStore.blob(id).then(
+      (blob) => {
+        const url = showAttachment(blob, name, tab);
+        if (url) openedAttachmentUrls.current.add(url);
+      },
       () => { tab?.close(); showNotice("couldn't open attachment"); },
     );
   }, [attachmentStore, showNotice]);
@@ -1611,7 +1619,11 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const [demoConflictPending, setDemoConflictPending] = useState(false);
   const adoptMerged = useCallback((mine: Note[], merged: Note[], conflicts: DemoConflict[]) => {
     if (conflicts.length) setDemoConflictPending(true);
-    if (!sameDemoList(mine, merged)) setNotes(merged);
+    if (sameDemoNotes(mine, merged)) return;
+    // Taken in now, not at the next render: another tab's next save can arrive before that,
+    // and merged against the list on screen it would look like a conflict (#349).
+    notesRef.current = merged;
+    setNotes(merged);
   }, []);
   useEffect(() => {
     if (!demoConflictPending || appState === "editing") return;
@@ -1621,10 +1633,15 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
   useEffect(() => {
     if (!demo) return;
-    const { merged, conflicts } = mergeDemoNotes(demoBaseRef.current ?? [], notes, loadDemoNotes());
-    saveDemoNotes(merged);
+    // The latest list, not this render's: a save taken in from another tab between this
+    // render and this effect is already in it, and must not be written back as older text.
+    const mine = notesRef.current;
+    const { merged, conflicts, write } = demoSave(demoBaseRef.current ?? [], mine, loadDemoNotes());
+    // Only this tab's own changes are written. Writing back a save it merely took in could
+    // undo the other tab's next one, which this tab may not have read yet (#349).
+    if (write) saveDemoNotes(merged);
     demoBaseRef.current = merged;
-    adoptMerged(notes, merged, conflicts);
+    adoptMerged(mine, merged, conflicts);
   }, [demo, notes, adoptMerged]);
 
   useEffect(() => {
@@ -1883,7 +1900,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           } else {
             const pick = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "")[attachmentIndex];
             setShowAttachments(false);
-            if (pick) openAttachment(pick.id);
+            if (pick) openAttachment(pick);
           }
           return;
         }
@@ -1978,7 +1995,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           e.preventDefault();
           const found = findAttachments(notes.find((n) => n.id === selectedId)?.content ?? "");
           if (found.length === 0) showNotice("no attachments");
-          else if (found.length === 1) openAttachment(found[0].id);
+          else if (found.length === 1) openAttachment(found[0]);
           else { setAttachmentIndex(0); setShowAttachments(true); }
           return;
         }
@@ -2476,7 +2493,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             onSelect={(i) => {
               const pick = findAttachments(selectedNote?.content ?? "")[i];
               setShowAttachments(false);
-              if (pick) openAttachment(pick.id);
+              if (pick) openAttachment(pick);
             }}
             onDismiss={() => setShowAttachments(false)}
           />

@@ -76,3 +76,26 @@ export function mergeDemoNotes(
   }
   return { merged, conflicts };
 }
+
+/** Same notes with the same fields, in any order: whether a list differs from another. */
+export function sameDemoNotes(a: DemoNote[], b: DemoNote[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map(a.map((x) => [x.id, x]));
+  if (byId.size !== a.length) return false;
+  return new Set(b.map((x) => x.id)).size === b.length && b.every((x) => same(byId.get(x.id), x));
+}
+
+/**
+ * The merge a tab makes after its list changed, and whether it writes it. It writes only when
+ * it changed something itself since it last read or wrote the array (#349). A list that only
+ * took in another tab's save has nothing of its own, and writing it back could undo that
+ * tab's next save: this tab can still be reading the array from before it.
+ */
+export function demoSave(
+  base: DemoNote[],
+  mine: DemoNote[],
+  stored: DemoNote[],
+  newId?: () => string,
+): { merged: DemoNote[]; conflicts: DemoConflict[]; write: boolean } {
+  return { ...mergeDemoNotes(base, mine, stored, newId), write: !sameDemoNotes(mine, base) };
+}

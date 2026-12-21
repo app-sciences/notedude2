@@ -14,8 +14,8 @@
     "dev:emulator": "npm run build:ui && NEXT_PUBLIC_APP_ENV=development NEXT_PUBLIC_USE_FIREBASE_EMULATOR=true next dev --webpack",
     "prebuild": "npm run build:ui",
     "build": "next build --webpack",
-    "deploy": "npm run build && firebase deploy -P production --only hosting",
-    "deploy:staging": "NEXT_PUBLIC_APP_ENV=staging npm run build && firebase deploy -P staging --only hosting,firestore,storage"
+    "deploy": "npm run build && firebase deploy -P production --only hosting:app",
+    "deploy:dev": "NEXT_PUBLIC_APP_ENV=staging npm run build && firebase deploy -P dev --only hosting:app,firestore,storage"
   },
   "repository": {
     "type": "git",

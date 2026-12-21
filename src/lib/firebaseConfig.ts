@@ -32,16 +32,16 @@ export interface ResolvedFirebase {
 }
 
 /** The production project's web config. Every value here is a public client identifier. */
-export const PRODUCTION_PROJECT_ID = "notedude2";
+export const PRODUCTION_PROJECT_ID = "notedude-mcp";
 export const PRODUCTION_FIREBASE: FirebaseWebConfig = {
   projectId: PRODUCTION_PROJECT_ID,
-  appId: "1:584175873685:web:834d279663e0c171e6359c",
-  storageBucket: "notedude2.firebasestorage.app",
-  apiKey: "AIzaSyD_emPP1O3Q2tY5hz7ltxEyh41sJ65SOOE",
-  authDomain: "notedude2.firebaseapp.com",
-  messagingSenderId: "584175873685",
+  appId: "1:282004568508:web:43b2304d7eb0dd407b13b9",
+  storageBucket: "notedude-mcp.firebasestorage.app",
+  apiKey: "AIzaSyA7p60BHSvR63AMnFdyznEL_wQgjg8OvKU",
+  authDomain: "notedude-mcp.firebaseapp.com",
+  messagingSenderId: "282004568508",
 };
-export const PRODUCTION_SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app", "notedude2.web.app"];
+export const PRODUCTION_SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app"];
 
 /**
  * The build-time inputs. Next.js inlines `NEXT_PUBLIC_*` only where it sees the literal
