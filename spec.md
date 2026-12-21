@@ -1437,6 +1437,17 @@ error and is not reported as one. A write that *rejects* is a failure.
   the moment connectivity returned threw away in-memory state (the open editor, queued
   memory-cache writes); Firestore reconnects by itself, and the `online` event now triggers the
   retry instead.
+- **Demo mode across tabs (#216, #349).** Demo tabs share one `localStorage` array. Each tab
+  remembers the array as it last read or wrote it, and merges per note on every save and every
+  `storage` event: a note only one side changed takes that side's version (a deletion
+  included), and a note both tabs changed differently keeps this tab's version and adds the
+  other tab's as a copy, with the notice "this note was also changed in another tab — kept both
+  versions". The note open in the editor never changes under the caret.
+  - **A tab writes the array only when it changed something itself.** Taking in another tab's
+    save writes nothing back: a tab can briefly still read the array as it was before that
+    tab's next save, and writing that back would undo it (the lost last keystroke of #349).
+  - **Saves that arrive back to back are merged against the list as already taken in**, not
+    as last drawn on screen, so another tab's typing is never mistaken for a conflict.
 
 ### Authentication bypass guard
 - `NEXT_PUBLIC_SKIP_AUTH=true` renders the app without the sign-in screen for local development. This bypass is **disabled in production builds** (`NODE_ENV === "production"`), so a leaked or mis-set env var can never disable authentication on the deployed site.
