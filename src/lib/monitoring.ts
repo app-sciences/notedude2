@@ -3,8 +3,12 @@
  * browser (#206). The one hard rule: note content never leaves the device. Notes are the
  * product, and they can show up in more places than you would think — a DOM breadcrumb for
  * a click carries the clicked element, a console breadcrumb carries whatever was logged,
- * a request carries its query string and body. All of it is stripped here.
+ * a URL carries its query string (/share puts the shared note there). All of it is stripped
+ * here.
  */
+
+// Type-only: erased at runtime, so the unit tests still run without the SDK.
+import type { BrowserOptions } from "@sentry/nextjs";
 
 export interface SentryEnv {
   dsn?: string;
@@ -12,13 +16,33 @@ export interface SentryEnv {
   environment?: string;
 }
 
-export interface SentryOptions {
-  dsn: string;
-  release: string | undefined;
-  environment: string;
-  sendDefaultPii: false;
-  tracesSampleRate: 0;
-}
+type DataCollection = NonNullable<BrowserOptions["dataCollection"]>;
+
+/**
+ * SDK v11 removed `sendDefaultPii` and, left unset, collects user info (which makes Sentry
+ * infer and store the visitor's IP address), cookies, headers, HTTP bodies and query
+ * params. Everything is turned off here, field by field (#332).
+ */
+export const DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: false,
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  stackFrameVariables: false,
+} satisfies DataCollection;
+
+/**
+ * Typed against the SDK's own options, and returned as an object literal: an option the SDK
+ * no longer has (as happened to `sendDefaultPii` in v11) fails the type check instead of
+ * being silently ignored.
+ */
+export type SentryOptions = Required<Pick<BrowserOptions, "dsn" | "environment" | "tracesSampleRate">> &
+  Pick<BrowserOptions, "release"> & { dataCollection: typeof DATA_COLLECTION };
 
 /**
  * `null` when there is no DSN: dev, tests and forks then never initialise Sentry and send
@@ -31,9 +55,15 @@ export function sentryOptions({ dsn, release, environment }: SentryEnv): SentryO
     dsn: trimmed,
     release: release || undefined,
     environment: environment || "development",
-    sendDefaultPii: false,
     tracesSampleRate: 0,
+    dataCollection: DATA_COLLECTION,
   };
+}
+
+/** Everything from the first `?` or `#` is cut: query strings and fragments can hold note text or tokens. */
+export function stripQuery(url: string): string {
+  const cut = url.search(/[?#]/);
+  return cut === -1 ? url : url.slice(0, cut);
 }
 
 interface ScrubbableEvent {
@@ -48,30 +78,42 @@ interface ScrubbableEvent {
 }
 
 /**
- * Backstop for `sendDefaultPii: false`: remove the user and everything on the request
- * except its URL, whatever an integration or a manual `setUser` added.
+ * Backstop for `dataCollection`: remove the user and everything on the request except its
+ * URL, whatever an integration or a manual `setUser` added. The URL loses its query string
+ * and fragment: in SDK 11.4 `dataCollection` does not cover a browser event's page URL.
  */
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   const out = { ...event };
   delete out.user;
   if (out.request) {
     const { url } = out.request;
-    out.request = url === undefined ? {} : { url };
+    out.request = url === undefined ? {} : { url: stripQuery(url) };
   }
   return out;
 }
 
 interface Crumb {
   category?: string;
+  data?: Record<string, unknown>;
 }
+
+/** Breadcrumb data fields that hold URLs: network crumbs have `url`, navigation crumbs `from` and `to`. */
+const CRUMB_URL_FIELDS = ["url", "from", "to"] as const;
 
 /**
  * DOM (`ui.click`, `ui.input`) and console breadcrumbs can contain note text, so they are
- * dropped. Navigation and network crumbs carry only routes and status codes and are kept —
- * they are what makes an error reproducible.
+ * dropped. Navigation and network crumbs are kept — they are what makes an error
+ * reproducible — but their URLs lose query strings and fragments (shared note text, Storage
+ * download tokens). The crumb passed in is never mutated.
  */
 export function scrubBreadcrumb<T extends Crumb>(crumb: T): T | null {
   const category = crumb.category ?? "";
   if (category.startsWith("ui.") || category === "console") return null;
-  return crumb;
+  if (!crumb.data) return crumb;
+  const data = { ...crumb.data };
+  for (const field of CRUMB_URL_FIELDS) {
+    const value = data[field];
+    if (typeof value === "string") data[field] = stripQuery(value);
+  }
+  return { ...crumb, data };
 }

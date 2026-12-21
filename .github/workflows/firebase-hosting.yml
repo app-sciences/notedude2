@@ -99,6 +99,27 @@ jobs:
         env:
           ANALYTICS_ON: "true"
 
+  # A build with a fake EU Sentry DSN: an uncaught error is reported with no IP inference,
+  # user, headers, cookies, query strings or note text (#332). Every request to the ingest
+  # host is intercepted, so nothing reaches Sentry.
+  sentry-on:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - run: npx playwright test
+        env:
+          SENTRY_ON: "true"
+
   # The main suite on macOS and Windows; Ubuntu is the `test` job above (#322). Shortcuts
   # differ per OS: e2e chords use Playwright's ControlOrMeta, so each runner presses its own
   # primary modifier. Kept out of the deploy's `needs` until it has a clean record.

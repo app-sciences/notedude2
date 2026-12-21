@@ -13,8 +13,17 @@ and the `FIREBASE_SERVICE_ACCOUNT_*` secrets are no longer used.
 
 ## 3. Sentry (#222)
 
-- [ ] sentry.io, create an organization (or use yours), Create project, platform
-      **Next.js**, alert frequency "Alert me on every new issue".
+- [ ] sentry.io, create a **new** organization with Data Storage Location **EU (Frankfurt)**.
+      The location is fixed when the organization is created and can't be changed later, so
+      don't reuse an existing US organization. User accounts, org settings and project metadata
+      stay in the US whatever you pick; events, releases and source maps stay in the EU.
+- [ ] Create project, platform **Next.js**, alert frequency "Alert me on every new issue".
+- [ ] Organization Settings, Security & Privacy: keep Data Scrubber on; turn on **Prevent
+      Storing of IP Addresses**; add an Advanced Data Scrubbing rule that removes
+      `$user.geo.**` (geo data derived from the IP). The app already tells Sentry never to
+      infer the IP (#332); these are the server-side backstop.
+- [ ] Organization Settings: turn off **Show Generative AI Features** (AI issue summaries and
+      Autofix send issue data to Sentry's AI). Keep Session Replay off.
 - [ ] Project settings, Client Keys (DSN): copy the DSN.
 - [ ] Settings, Developer settings / Auth tokens, create an **organization token** (or a
       personal token with scopes `project:releases` and `org:read`).
@@ -23,7 +32,8 @@ and the `FIREBASE_SERVICE_ACCOUNT_*` secrets are no longer used.
 - [ ] GitHub secret: `SENTRY_AUTH_TOKEN` = the token.
 - [ ] After the next deploy, the run page's "Monitoring" summary should say Sentry on and source
       maps uploaded. Trigger an error in production and confirm in Sentry: release = commit SHA,
-      environment `production`, readable stack, no user or note data.
+      environment `production`, readable stack, no user or note data, no IP address or
+      location, and a page URL with no query string (open it from a URL like `/?q=test`).
 - [ ] Sentry, Alerts: keep "new issue, email"; add a filter `environment:production` so DEV
       errors don't email.
 

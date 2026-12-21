@@ -3,6 +3,8 @@ import { defineConfig } from "@playwright/test";
 const useEmulator = process.env.FIREBASE_ROUNDTRIP === "true";
 // A build with a fake GA4 measurement ID, for e2e/analytics-on.spec.ts (#324).
 const analyticsOn = process.env.ANALYTICS_ON === "true";
+// A build with a fake EU Sentry DSN, for e2e/sentry-on.spec.ts (#332).
+const sentryOn = process.env.SENTRY_ON === "true";
 const isCI = !!process.env.CI;
 
 // CI runs the suite against the **production static export**, not `next dev`.
@@ -24,14 +26,27 @@ export default defineConfig({
   workers: useEmulator ? 1 : undefined,
   globalSetup: useEmulator ? "./e2e/emulator-setup.ts" : undefined,
   use: {
-    baseURL: analyticsOn ? "http://localhost:3002" : useEmulator ? "http://localhost:3001" : "http://localhost:3000",
+    baseURL: sentryOn ? "http://localhost:3003" : analyticsOn ? "http://localhost:3002" : useEmulator ? "http://localhost:3001" : "http://localhost:3000",
     headless: process.env.HEADED !== "1",
     // next-pwa is disabled in development but active in a production build, so the export
     // ships a service worker. Nothing here tests offline behaviour, and a worker caching
     // between tests would only add nondeterminism.
     serviceWorkers: "block",
   },
-  webServer: analyticsOn
+  webServer: sentryOn
+    ? {
+        // Always a production export: the DSN is inlined at build time. No SENTRY_AUTH_TOKEN,
+        // so no source maps are uploaded; the spec intercepts every request to the DSN's host.
+        command: "npm run build && npx serve out -l 3003",
+        port: 3003,
+        reuseExistingServer: false,
+        timeout: 300_000,
+        env: {
+          NEXT_PUBLIC_SENTRY_DSN: "https://e2ekey@o0.ingest.de.sentry.io/0",
+          NEXT_PUBLIC_SENTRY_ENVIRONMENT: "e2e",
+        },
+      }
+    : analyticsOn
     ? {
         // Always a production export: the ID is inlined at build time.
         command: "npm run build && npx serve out -l 3002",
@@ -72,14 +87,16 @@ export default defineConfig({
           port: 3000,
           reuseExistingServer: true,
         },
-  projects: analyticsOn
+  projects: sentryOn
+    ? [{ name: "sentry-on", testMatch: ["**/sentry-on.spec.ts"], use: { browserName: "chromium" } }]
+    : analyticsOn
     ? [{ name: "analytics-on", testMatch: ["**/analytics-on.spec.ts"], use: { browserName: "chromium" } }]
     : useEmulator
     ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/attachments-roundtrip.spec.ts"], use: { browserName: "chromium" } }]
     : [
         {
           name: "chromium",
-          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/attachments-roundtrip.spec.ts", "**/analytics-on.spec.ts"],
+          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/attachments-roundtrip.spec.ts", "**/analytics-on.spec.ts", "**/sentry-on.spec.ts"],
           use: { browserName: "chromium" },
         },
       ],
