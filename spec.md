@@ -17,7 +17,7 @@ Below a **640px** viewport the three-pane layout cannot fit, so the list and con
   - **`$ cd ..`** (`data-testid="mobile-back"`) in content view — equivalent to `Esc`: it commits the edit, then returns to the list
   - Both are drawn as shell prompts, not boxed buttons: a dim `$`, the command, and (on compose) a blinking block cursor that holds still under `prefers-reduced-motion`. They remain real `<button>`s spanning the row, at least 44px tall
   - **`[keys]`** (`data-testid="mobile-keys-toggle"`) at the right of the toolbar, idle state only, opens the **command keypad**
-- **Command keypad** (`data-testid="command-keypad"`): a pad of exactly the keys that do something in idle state — `c C e i / o ?`, `j k z Z p P Y`, `t d n l m`, `esc` and `↵` — and no alphabet, so it can command a note but not type into one. Each tap dispatches the same `keydown` a hardware key would, so chords (`t` `t`) and shifted commands (`C`, `Z`) behave identically and no command is implemented twice. The pad takes no focus, so it never raises the native keyboard. It shows only in idle state (editing and searching use the native keyboard) and its open/closed choice is remembered per device (`localStorage` `notedude:keypad`)
+- **Command keypad** (`data-testid="command-keypad"`): a pad of exactly the keys that do something in idle state — `c C e i / o ?`, `j k z Z p P Y`, `t d b l m`, `esc` and `↵` — and no alphabet, so it can command a note but not type into one. Each tap dispatches the same `keydown` a hardware key would, so chords (`t` `t`) and shifted commands (`C`, `Z`) behave identically and no command is implemented twice. The pad takes no focus, so it never raises the native keyboard. It shows only in idle state (editing and searching use the native keyboard) and its open/closed choice is remembered per device (`localStorage` `notedude:keypad`)
 - **Search field**: tapping it must raise the keyboard on iOS, which only does so for an input that is focused and not read-only *inside the tap*. The field is read-only in idle, so the tap handler makes it editable and re-focuses it synchronously, before the app moves to search state
 - Entering editing by any route — including `c` from a hardware keyboard on a narrow window — surfaces the content pane
 - At 640px and above the layout, the toolbar, and every keyboard shortcut are **unchanged**
@@ -251,12 +251,11 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `j` / `↓`        | IS         | Select next note in list                    |
 | `k` / `↑`        | IS         | Select previous note in list                |
 | `Esc Esc`        | IS         | Clear message filter                        |
-| `t` then `i`     | IS         | Apply `#tasks-inbox` filter, select first matching note |
-| `t` then `t`     | IS         | Apply `#tasks-today` filter, select first matching note |
-| `t` then `n`     | IS         | Apply `#tasks-nearterm` filter, select first matching note |
-| `t` then `l`     | IS         | Apply `#tasks-longterm` filter, select first matching note |
-| `t` then `d`     | IS         | Apply `#tasks-done` filter, select first matching note |
-| `t` then `m`     | IS         | Open task-move overlay to assign a `#tasks-*` tag to the selected note (includes `#tasks-done`) |
+| `t` then `b`     | IS         | Show the backlog (`#task` filter), select first matching note |
+| `t` then `o`     | IS         | Show todo (`#task-todo` filter), select first matching note |
+| `t` then `t`     | IS         | Show today (`#task-today` filter), select first matching note |
+| `t` then `d`     | IS         | Show done (`#task-done` filter), select first matching note |
+| `t` then `m`     | IS         | Open task-move overlay to move the selected note to a task list (see **Task lists**) |
 | `p`              | IS         | Toggle regular pin on selected note (idle-mode top only)    |
 | `Shift+P`        | IS         | Toggle tag-pin on selected note (search-mode top when first tag matches) |
 | `?`              | IS         | Show keyboard shortcuts help overlay                        |
@@ -345,18 +344,50 @@ macOS and `Ctrl` on Windows and Linux.
   modifier). Headless browsers cannot show which keys the real browser takes before the page,
   so those are checked by hand before each release with `docs/qa/cross-platform-shortcuts.md`.
 
+## Task lists
+
+ToDude is a to-do list made of notes (#307): a task is a note that carries one list tag. There are
+four lists, and these are their names everywhere the app names them.
+
+| List | Tag | What goes there |
+|------|-----|-----------------|
+| **backlog** | `#task` | The default. Every new task starts here, and nothing in it is late |
+| **todo** | `#task-todo` | Only what was deliberately marked high priority |
+| **today** | `#task-today` | What the user means to do today. Whatever is left moves back to todo or backlog |
+| **done** | `#task-done` | Finished |
+
+- The backlog's tag is the bare `#task` because a task nobody has decided anything about is in the
+  backlog. Any other `#task-<name>` is a list of the user's own: it is a task tag, with no shortcut
+- **A task tag** is a bare `#task`, `#task-<name>`, or the older `#tasks-<name>`, in any case, not
+  preceded by a letter, digit, `_` or `/` (so a link ending in `#task-3` is not a task). A bare
+  `#tasks` is not a task tag. If a note has both a named list's tag and a bare `#task`, it belongs
+  to the named list
+- **Older tags** keep working, so no note drops out of its list. The app never rewrites them by
+  itself: a note gets the current tag when the user moves it to a list (`t` `m`)
+
+| Older tag | List |
+|-----------|------|
+| `#tasks-inbox`, `#tasks-nearterm`, `#tasks-shortterm`, `#tasks-longterm`, `#tasks-backlog`, `#task-backlog` | backlog |
+| `#tasks-todo` | todo |
+| `#tasks-today` | today |
+| `#tasks-done` | done |
+
+- Searching for a list's current tag also finds notes with its older tags. Searching for an older
+  tag finds only that tag
+- The table lives in `src/lib/taskLists.ts`, with copies in notedude-core and notedude_mcp. Change
+  all three together
+
 ## Tag Search Keyboard Shortcuts
 
 From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 1500ms selects a preset tag filter:
 
 | Second key | Tag applied / Action |
 |------------|----------------------|
-| `i`        | Apply `#tasks-inbox` filter   |
-| `t`        | Apply `#tasks-today` filter   |
-| `n`        | Apply `#tasks-nearterm` filter|
-| `l`        | Apply `#tasks-longterm` filter|
-| `d`        | Apply `#tasks-done` filter    |
-| `m`        | Open task-move overlay (includes `#tasks-done`) |
+| `b`        | Show the **b**acklog: apply `#task` filter |
+| `o`        | Show t**o**do: apply `#task-todo` filter   |
+| `t`        | Show **t**oday: apply `#task-today` filter |
+| `d`        | Show **d**one: apply `#task-done` filter   |
+| `m`        | Open task-move overlay (includes done)     |
 
 - The filter is applied immediately and the first matching note is selected
 - If the second key is not one of the above, the prefix is cancelled silently **and the key does nothing else** (#320). The same holds for the other chords, `d d`, `d m`, `l l` and `r r`: an armed chord owns the next bare key. So `d` then `Shift+D` neither deletes nor opens the donate page, and `d`, `t`, `d` never deletes
@@ -429,12 +460,12 @@ sequence in `src/lib/navHistory.test.ts`.
 
 Pressing `t` then `m` in Idle State opens a task-move overlay on the selected note.
 
-- Lists the five standard task tags: `#tasks-inbox`, `#tasks-today`, `#tasks-nearterm`, `#tasks-longterm`, `#tasks-done`
-- Tags are sorted by most recently used (most recent `updatedAt` of any note containing that tag); unseen tags appear last in their natural order
+- Lists the four task lists, each with its name and tag: backlog `#task`, todo `#task-todo`, today `#task-today`, done `#task-done` (see **Task lists**)
+- Tags are sorted by most recently used (most recent `updatedAt` of any note containing that tag or one of its older tags); unseen tags appear last in their natural order
 - The first tag in the list is highlighted by default (`data-selected="true"`)
 - `j` / `↓` and `k` / `↑` navigate the list
 - `Enter` applies the highlighted tag to the selected note:
-  - If the note already contains a `#tasks-*` tag, it is replaced
+  - If the note already contains a task tag, current or older, it is replaced
   - Otherwise the tag is appended to the note content
   - The note is saved immediately
 - `Esc` dismisses the overlay without changes
@@ -538,7 +569,7 @@ Only actions taken *on* a note — the ones a single keystroke can perform, and 
 | Permanent delete    | `d` → `d`               | Re-create the note under its original id from the snapshot held in the undo entry |
 | Pin                 | `p`                     | Restore the previous `pinned` value                              |
 | Tag-pin             | `Shift+P`               | Restore the previous `tagPinned` value                           |
-| Move to task list   | `t` → `m` (or overlay click) | Restore the previous `#tasks-*` tag, or remove it if the note had none |
+| Move to task list   | `t` → `m` (or overlay click) | Restore the previous task tag as it was written, or remove it if the note had none |
 | Tag substitution    | `Shift+Backspace` → `Enter` | Restore the pre-substitution content of every note the substitution touched |
 | Text edit           | typing in the editor    | Restore the content as it stood when the burst of typing began   |
 | Discard emptied note | emptying a written note, then exiting | Put the note back, with the content it held when it was discarded |
@@ -831,7 +862,7 @@ preserve their marker, so both styles survive a round trip through any other Mar
 
 ### A marker needs a space after it
 
-`#tasks-today` and `#archived` are how this app stores task state and archiving, so `#` alone
+`#task-today` and `#archived` are how this app stores task state and archiving, so `#` alone
 is never a heading — the parser requires a space. `#### x` is not a heading either; the free
 tier stops at three levels. This is what keeps tag filtering, the task lists, and Archive
 working unchanged.
@@ -1107,9 +1138,9 @@ Creates a new note that inherits the `#tags` of the active filter and enters Edi
 - The note's content is seeded with a leading space followed by the inherited tags, and the **caret is placed at position 0**, so typing a title yields the house convention `Title #tag`:
 
   ```
-  filter: #tasks-today   →  c  →  editor: "▮ #tasks-today"
+  filter: #task-today   →  c  →  editor: "▮ #task-today"
                                type "Call the vet"
-                               →  "Call the vet #tasks-today"
+                               →  "Call the vet #task-today"
   ```
 - Tags are de-duplicated and lower-cased. **Free-text terms in the query are not seeded** — the app cannot know whether they belong in the title or the body.
 - **`#archived` is never inherited**, since that would archive the note before a character is typed.
@@ -1241,8 +1272,8 @@ ones — otherwise unarchiving a note would resurrect a deleted tag.
   visible reason. See the rule under **Tag Search** that a filter is never invisible
 
 #### Refusals
-- `#archived` and any `#tasks-*` tag are **rejected as targets**. Renaming a tag into `#archived`
-  would mass-archive every note carrying it, and into `#tasks-today` would mass-move them — both
+- `#archived` and any task tag (see **Task lists**) are **rejected as targets**. Renaming a tag into `#archived`
+  would mass-archive every note carrying it, and into `#task-today` would mass-move them — both
   expensive accidents, and neither obviously reversible to the user who triggered it. The hint
   reads `cannot rename into #archived` and `Enter` does nothing
 - A target equal to the source is a no-op that simply closes the prompt
@@ -1516,7 +1547,7 @@ Firebase Hosting serves these response headers on all routes (configured in `fir
 
 ## Google Keep Sync
 
-Two-way sync between notedude notes and Google Keep. See #142. The complement of #138, which syncs `#tasks-*` notes to Google Tasks — a note belongs to exactly one of the two systems.
+Two-way sync between notedude notes and Google Keep. See #142. The complement of #138, which syncs task notes to Google Tasks — a note belongs to exactly one of the two systems.
 
 Sync runs **server-side in `mcp/`**. The web app is a static export with no server runtime, and the Keep API neither permits browser origins nor tolerates a client-side credential, so no part of sync runs in the browser.
 
@@ -1526,13 +1557,13 @@ A notedude note syncs to Keep if and only if **all** of these hold:
 
 | Condition | Rationale |
 |-----------|-----------|
-| Carries no `#tasks-*` tag | Task notes belong to Google Tasks (#138) |
+| Carries no task tag | Task notes belong to Google Tasks (#138) |
 | Not tagged `#archived` | Archived notes are not re-published to Keep |
 | Not tagged `#sync-conflict` | Conflict copies are local resolution artifacts (below) |
 | Content is not blank | Matches the app's discard-empty-note rule |
 | Fits Keep's size caps | Title ≤ 1,000 and body ≤ 20,000 characters |
 
-- A **task tag** is matched with `/#tasks-[\w-]+/`, the same expression the app uses. A bare `#tasks` is therefore *not* a task tag and such a note **does** sync.
+- A **task tag** is matched by the same rule the app uses (see **Task lists**). A bare `#tasks` is therefore *not* a task tag and such a note **does** sync.
 - Tags are otherwise tokenised as `/#[\w-]+/`, matching the app.
 - A note exceeding Keep's caps is **skipped and reported** — never truncated. notedude permits 100,000 characters, Keep 20,000, so this is reachable in normal use.
 
@@ -1574,7 +1605,7 @@ The conflict note is created **before** the Keep note is replaced, so the losing
 Deletions are never mirrored destructively by default:
 
 - **Deleted in Keep** → the notedude note is **archived** (`#archived` appended), matching the app's soft-delete convention. It is never hard-deleted.
-- **Left scope in notedude** — gained a `#tasks-*` tag, was archived, or the document was removed → the mapping is **unlinked and the Keep note is left in place**. Because `notes.delete` is irreversible, deleting is opt-in via `--on-leave-scope=delete` rather than the default.
+- **Left scope in notedude** — gained a task tag, was archived, or the document was removed → the mapping is **unlinked and the Keep note is left in place**. Because `notes.delete` is irreversible, deleting is opt-in via `--on-leave-scope=delete` rather than the default.
 
 ### Content mapping
 
@@ -1599,7 +1630,7 @@ Non-task notes are out of scope here — they sync with Google Keep, specified s
 
 ### Scope boundary
 
-A Google task list participates in the sync when its **normalized name** begins with `tasks-`; a note participates when its content carries a `#tasks-*` tag. Everything else — a `Groceries` list, a plain note — is invisible to the sync in both directions.
+A Google task list participates in the sync when its **normalized name** is a task tag (see **Task lists**); a note participates when its content carries one. Everything else — a `Groceries` list, a plain note — is invisible to the sync in both directions.
 
 ### Where the sync runs
 
@@ -1609,50 +1640,52 @@ This deliberately rules out a scheduled script or Cloud Function. Either would b
 
 ### List ↔ tag naming
 
-A list name is normalized to a tag by lower-casing it, replacing runs of whitespace with a single `-`, and dropping any character outside `[\w-]`. A name already in that form passes through unchanged.
+A list name is normalized to a tag by lower-casing it, replacing runs of whitespace with a single `-`, and dropping any character outside `[\w-]`. A name already in that form passes through unchanged. A name that spells an older tag, or `tasks-` and a list's name, gives that list's current tag.
 
 | Google Tasks list | notedude tag |
 |-------------------|--------------|
-| `Tasks Longterm`  | `#tasks-longterm` |
-| `tasks-nearterm`  | `#tasks-nearterm` |
-| `Tasks: Today`    | `#tasks-today` |
+| `Tasks Backlog`   | `#task` |
+| `Tasks Todo`      | `#task-todo` |
+| `Tasks: Today`    | `#task-today` |
+| `Tasks Longterm`  | `#task` |
+| `Task Errands`    | `#task-errands` |
 | `Groceries`       | _(not synced)_ |
 
-The inverse (used when a tag has no matching list yet) title-cases the dash-separated words: `tasks-longterm` → `Tasks Longterm`.
+The inverse (used when a tag has no matching list yet) names the four lists `Tasks Backlog`, `Tasks Todo`, `Tasks Today` and `Tasks Done`, and title-cases the words of any other: `task-errands` → `Task Errands`.
 
 ### Task ↔ note field mapping
 
 | Google task field | Note content |
 |-------------------|--------------|
-| `title` | First line, with the `#tasks-*` tag removed — the list already encodes it. **Other tags are preserved**, so nothing is lost |
+| `title` | First line, with the task tag removed — the list already encodes it. **Other tags are preserved**, so nothing is lost |
 | `notes` | Remaining lines, verbatim |
-| `status: completed` | `#tasks-done` |
+| `status: completed` | `#task-done` |
 
-A task pulled into notedude is written in the house `Title #tag` convention (see **Composing a Note**), so a task `Call the vet` in `Tasks Nearterm` becomes the note `Call the vet #tasks-nearterm`. A task with an empty title becomes `Untitled task`, so the note is never tag-only — which the app would discard.
+A task pulled into notedude is written in the house `Title #tag` convention (see **Composing a Note**), so a task `Call the vet` in `Tasks Todo` becomes the note `Call the vet #task-todo`. A task with an empty title becomes `Untitled task`, so the note is never tag-only — which the app would discard.
 
-### Due dates and `#tasks-today`
+### Due dates and `#task-today`
 
 Told "add X to tasks today", Gemini Assistant sets a **due date of today** rather than filing to the *Tasks Today* list. The due date therefore participates in tag resolution, with this precedence:
 
-1. Task is completed → `#tasks-done`
-2. Task is due **on or before today** → `#tasks-today`
+1. Task is completed → `#task-done`
+2. Task is due **on or before today** → `#task-today`
 3. Otherwise → the tag derived from its list
 
 Overdue counts as today, so a task does not rot unseen in another list.
 
 The push direction **must mirror this**, or the two systems oscillate. The note's tag is authoritative:
 
-- Tagged `#tasks-today` → move the task to the *Tasks Today* list and set its due date to today
-- Retagged away from `#tasks-today` → move the task to the matching list, and **clear the due date only if it was on or before today**. A future due date is never touched
+- Tagged `#task-today` → move the task to the *Tasks Today* list and set its due date to today
+- Retagged away from `#task-today` → move the task to the matching list, and **clear the due date only if it was on or before today**. A future due date is never touched
 
-Without the clearing step, retagging a due-today task to `#tasks-nearterm` would be pulled straight back to `#tasks-today` on the next sync, forever.
+Without the clearing step, retagging a due-today task to `#task-todo` would be pulled straight back to `#task-today` on the next sync, forever.
 
 Google Tasks stores `due` as a **calendar date** encoded as midnight UTC. Comparisons therefore read the UTC date parts of `due` and compare them against the **local** calendar date as `YYYY-MM-DD` strings. Comparing instants instead would be off by one day for every user west of UTC.
 
 ### Completion and archiving
 
-- Tagging a note `#tasks-done` completes the Google task **in place** — it is not moved to a `Tasks Done` list, so completion uses Google's native semantics and reads correctly on a phone
-- Completing a task in Google Tasks retags its note `#tasks-done`
+- Tagging a note `#task-done` completes the Google task **in place** — it is not moved to a `Tasks Done` list, so completion uses Google's native semantics and reads correctly on a phone
+- Completing a task in Google Tasks retags its note `#task-done`
 - Archiving a note (`Shift+Y` / `#archived`) **deletes** its Google task, keeping the lists clean. The note survives in notedude, which is the system of record for text
 - A task deleted in Google Tasks **archives** its note rather than deleting it. Archiving is reversible (`z`) and the note stays visible at the end of the list. Leaving the note untouched instead would let the next push recreate the task, resurrecting it forever
 
@@ -1683,7 +1716,7 @@ A conflict resolves **last-write-wins** on timestamp — but the losing side's t
 
 - On app load, once the Tasks scope is available
 - On tab focus, and every 60s while the tab is visible (paused when hidden)
-- Debounced shortly after an edit to a note carrying a `#tasks-*` tag
+- Debounced shortly after an edit to a note carrying a task tag
 - Manually via `g` → `s`
 
 ### Security rules for link records
@@ -1725,7 +1758,7 @@ A thin typed `fetch` wrapper over `https://tasks.googleapis.com/tasks/v1` — no
 
 Four properties of the API shape the client:
 
-- **Completed tasks are hidden by default.** `tasks.list` requires `showCompleted=true` **and** `showHidden=true`. Without the second, `#tasks-done` silently never populates, which presents as a mapping bug rather than a query-parameter one
+- **Completed tasks are hidden by default.** `tasks.list` requires `showCompleted=true` **and** `showHidden=true`. Without the second, `#task-done` silently never populates, which presents as a mapping bug rather than a query-parameter one
 - **There is no sync token.** Incremental pulls use `updatedMin` together with `showDeleted=true` — the latter being how a task deleted in Google is detected, and therefore how its note comes to be archived (see **Completion and archiving**). The watermark is the **maximum `updated` value the server returned**, never the local clock at fetch time; clock skew would otherwise open a gap of permanently unread tasks. First run is a full pull
 - **Pagination is mandatory.** `maxResults` caps near 100, so `nextPageToken` looping is required, not an optimization
 - **Backoff, not batching.** No batch endpoint is assumed. Concurrency is capped at a few requests in flight, with exponential backoff and jitter on `429` and `5xx`
@@ -1775,7 +1808,7 @@ The sync is gated at **two levels**, because `NEXT_PUBLIC_*` values are inlined 
 
 **Dry-run is the absence of the final step, not a parallel mode.** The pipeline runs in full — authorize, fetch, normalize, map, diff, resolve conflicts — and the resulting `SyncPlan` is rendered as text instead of being handed to `execute.ts`. There is no second code path to drift, and no `if (dryRun)` branch inside the write logic where one missed case writes for real.
 
-One limitation is inherent: when a plan cascades — create a list, create tasks in it, write links to the returned IDs — a dry-run cannot show IDs that do not yet exist. Those render symbolically (`createTask → <new list "Tasks Longterm">`). Counts, titles and directions are accurate; identifiers are not.
+One limitation is inherent: when a plan cascades — create a list, create tasks in it, write links to the returned IDs — a dry-run cannot show IDs that do not yet exist. Those render symbolically (`createTask → <new list "Tasks Todo">`). Counts, titles and directions are accurate; identifiers are not.
 
 Existing task notes are backfilled to Google Tasks as an explicit one-time action after a dry run has been reviewed, never automatically on first load.
 
@@ -1923,7 +1956,7 @@ Questions requiring product/engineering decisions: exact one-command semantics; 
 
 | Query mode | Example intent | Design |
 | --- | --- | --- |
-| Plain text / filters | \`#tasks-today budget\` | Preserve current fast search, tags, exact phrases and context filters. |
+| Plain text / filters | \`#task-today budget\` | Preserve current fast search, tags, exact phrases and context filters. |
 | Regular expressions | Find all notes matching \`invoice[- ]?\d+\` | Explicit regex mode, documented syntax and flags, safe execution limits, deterministic matches and highlighting. |
 | SQL / relational | Select notes joined to projects, filtered by creation date | Offer a **read-only, scoped SQL** capability for technical users, initially against curated views/functions, not arbitrary database access. |
 | GraphQL (candidate) | Ask for a project and its nested notes and tasks | Consider a typed API for client applications and agents; **GraphQL is an API query language, not a replacement for full-text search or a database**. This is likely the "Facebook" query technology mentioned in the product discussion. |
@@ -2052,7 +2085,7 @@ Proposed retrieval pipeline:
 - **Registration:** Android declares intent filters for \`ACTION_SEND\` and \`ACTION_SEND_MULTIPLE\` (plain text, URLs, \`image/*\`, \`audio/*\`, PDF and generic files). iOS ships a **Share Extension** that shares an App Group container and keychain group with the main app. Evaluate share-intent libraries and Expo config plugins against writing the native targets directly, since the iOS extension is a separate native target.
 - **What is accepted:** text, links, images, audio/voice memos, PDFs and other files, and multi-item shares. Unsupported or oversized items are refused with a clear message; nothing is silently dropped. The 20 MB per-file attachment limit and the existing premium rules for attachments apply; a free account sharing a file gets a clear upgrade message rather than a partial save.
 - **Mapping to notes:** the same rules as the web share target: title, text and URL joined with newlines, dropping duplicates (a shared link often arrives as both \`text\` and \`url\`); the note is **written immediately** and is never discarded as untouched. Images and files become attachments referenced in the note. Shared voice transcripts are used as written; shared audio follows the audio-note rules and entitlements.
-- **Destination:** a new note by default. Offer, at share time and without opening the full app, an optional tag (recent and \`#tasks-*\` tags suggested) and, when supported, **append to an existing note**.
+- **Destination:** a new note by default. Offer, at share time and without opening the full app, an optional tag (recent and task-list tags suggested) and, when supported, **append to an existing note**.
 - **Reliability:** works when the app is closed, the user is signed out (the payload is parked locally and claimed **exactly once** after sign-in) or the device is offline (queued, synced later). A retry, a crash or a double tap must never create duplicate notes or lose the shared item. The extension shows a lightweight confirmation (for example "Saved to Note Dude") and offers to open the note.
 - **Security and privacy:** the extension sees only the item the user chose to share; credentials live in the shared keychain group, not the shared container; shared content is never logged or sent to analytics.
 - **Parity:** the Android web share target on the Nerd PWA keeps working unchanged until the native app ships.

@@ -185,7 +185,7 @@ Per project, as its owner (the MCP repository's README covers its own side):
 | `Esc` | Save / exit editing or search |
 | `Cmd+Enter` | Save and exit editing |
 | `Esc Esc` | Clear active filter |
-| `t` → `i` / `t` / `n` / `l` / `d` | Filter `#tasks-inbox` / `-today` / `-nearterm` / `-longterm` / `-done` |
+| `t` → `b` / `o` / `t` / `d` | Show a task list: backlog `#task`, todo `#task-todo`, today `#task-today`, done `#task-done` |
 | `t` → `m` | Move selected note to a task list |
 | `?` / `Cmd+/` | Keyboard shortcuts overlay |
 | `Shift+D` | Open donate page |
