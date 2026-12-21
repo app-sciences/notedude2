@@ -196,16 +196,16 @@ test.describe("list shortcuts", () => {
 
 test.describe("tags are not markup", () => {
   test("a #tag line is never mistaken for a heading", async ({ page }) => {
-    await composeNote(page, "#tasks-today\n#archived\nbuy milk #tips");
+    await composeNote(page, "#task-today\n#archived\nbuy milk #tips");
     await commit(page);
     await expect(page.getByTestId("md-heading")).toHaveCount(0);
   });
 
   test("a note carrying task tags still renders them as text", async ({ page }) => {
-    await composeNote(page, "## Groceries #tasks-today\nmilk");
+    await composeNote(page, "## Groceries #task-today\nmilk");
     await commit(page);
     await expect(page.getByTestId("md-heading")).toHaveCount(1);
-    await expect(page.getByTestId("md-heading")).toContainText("#tasks-today");
+    await expect(page.getByTestId("md-heading")).toContainText("#task-today");
   });
 });
 

@@ -31,9 +31,9 @@ test("archive recognition and task retagging preserve ordinary text and unrelate
   assert.ok(isArchivedContent("note #ARCHIVED."));
   assert.equal(isArchivedContent("note #archived-later"), false);
   const note = "Review #work";
-  const today = withTaskTag(note, "#tasks-today");
-  assert.equal(today, "Review #work #tasks-today");
-  assert.equal(withTaskTag(today, "#tasks-done"), "Review #work #tasks-done");
+  const today = withTaskTag(note, "#task-today");
+  assert.equal(today, "Review #work #task-today");
+  assert.equal(withTaskTag(today, "#task-done"), "Review #work #task-done");
   assert.equal(withoutTaskTag(today), note);
   assert.equal(withoutTaskTag(note), note);
 });

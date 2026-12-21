@@ -59,11 +59,11 @@ test("↓ moves the highlight and Enter runs that row", async ({ page }) => {
   await expect(selected(page)).toContainText("Getting started"); // the end of the list
 });
 
-test("a two-key command runs too (t → t shows #tasks-today)", async ({ page }) => {
+test("a two-key command runs too (t → t shows #task-today)", async ({ page }) => {
   await openMenu(page);
   await page.keyboard.type("today");
   await page.keyboard.press("Enter");
-  await expect(search(page)).toHaveValue("#tasks-today");
+  await expect(search(page)).toHaveValue("#task-today");
 });
 
 test("Esc closes the menu and leaves the filter as it was", async ({ page }) => {

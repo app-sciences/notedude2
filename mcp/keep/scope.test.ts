@@ -7,8 +7,8 @@ test("plain notes are in scope", () => {
   assert.equal(syncScope("Shopping\nmilk, eggs").inScope, true);
 });
 
-test("notes tagged #tasks-* are out of scope — they belong to Google Tasks (#138)", () => {
-  for (const tag of ["#tasks-inbox", "#tasks-today", "#tasks-nearterm", "#tasks-longterm", "#tasks-done"]) {
+test("task notes are out of scope, under current and older tags — they belong to Google Tasks (#138)", () => {
+  for (const tag of ["#task", "#task-todo", "#task-today", "#task-done", "#task-errands", "#tasks-inbox", "#tasks-today", "#tasks-nearterm", "#tasks-longterm", "#tasks-done"]) {
     const r = syncScope(`Call the vet ${tag}`);
     assert.equal(r.inScope, false, `${tag} should be out of scope`);
     assert.equal(r.reason, "task-tagged");
@@ -16,11 +16,11 @@ test("notes tagged #tasks-* are out of scope — they belong to Google Tasks (#1
 });
 
 test("a task tag anywhere in the content takes the note out of scope", () => {
-  assert.equal(syncScope("line one\nline two #tasks-today\nline three").inScope, false);
+  assert.equal(syncScope("line one\nline two #task-today\nline three").inScope, false);
 });
 
-test("bare #tasks is not a task tag, matching the app's /#tasks-[\\w-]+/", () => {
-  // The app's TASK_TAG_RE requires at least one character after the hyphen.
+test("bare #tasks is not a task tag, matching the app's findTaskTag", () => {
+  // Only the singular #task stands on its own, as the backlog (#307).
   // Documented in spec.md so the rule is a decision, not an accident.
   assert.equal(syncScope("Groceries #tasks").inScope, true);
 });
@@ -36,6 +36,7 @@ test("tag matching is case-insensitive", () => {
 test("a tag that merely starts with the same letters is not a task tag", () => {
   assert.equal(syncScope("Note #tasksomething").inScope, true);
   assert.equal(syncScope("Note #taskstoday").inScope, true);
+  assert.equal(syncScope("Note #task_force").inScope, true);
 });
 
 test("archived notes are out of scope", () => {
@@ -94,4 +95,9 @@ test("size is the last check, so a task-tagged oversized note reports task-tagge
   // Reporting "too-large" for a note that was never meant to sync would be noise.
   const r = syncScope("#tasks-today " + "b".repeat(KEEP_BODY_MAX + 1));
   assert.equal(r.reason, "task-tagged");
+});
+
+test("a link that ends in #task is not a task tag", () => {
+  assert.equal(syncScope("See https://example.com/board#task-12").inScope, true);
+  assert.equal(syncScope("See https://example.com/#task").inScope, true);
 });

@@ -55,37 +55,37 @@ const AUG_3 = new Date(2026, 7, 3, 9, 0);
 
 test.describe("tag arithmetic", () => {
   test("appendTag adds a separating space, except on empty content", () => {
-    expect(appendTag("Call the vet", "#tasks-today")).toBe("Call the vet #tasks-today");
-    expect(appendTag("", "#tasks-today")).toBe("#tasks-today");
-    expect(appendTag("Line one\n", "#tasks-today")).toBe("Line one\n#tasks-today");
+    expect(appendTag("Call the vet", "#task-today")).toBe("Call the vet #task-today");
+    expect(appendTag("", "#task-today")).toBe("#task-today");
+    expect(appendTag("Line one\n", "#task-today")).toBe("Line one\n#task-today");
   });
 
   test("stripTag is the exact inverse of appendTag (#118)", () => {
     for (const content of ["Call the vet", "", "Line one\n", "Multi\nline\nnote"]) {
-      expect(stripTag(appendTag(content, "#tasks-today"), "#tasks-today")).toBe(content);
+      expect(stripTag(appendTag(content, "#task-today"), "#task-today")).toBe(content);
     }
   });
 
   test("withTaskTag replaces an existing task tag rather than appending a second", () => {
-    expect(withTaskTag("Call the vet #tasks-inbox", "#tasks-today")).toBe(
-      "Call the vet #tasks-today"
+    expect(withTaskTag("Call the vet #task", "#task-today")).toBe(
+      "Call the vet #task-today"
     );
-    expect(withTaskTag("Call the vet", "#tasks-today")).toBe("Call the vet #tasks-today");
+    expect(withTaskTag("Call the vet", "#task-today")).toBe("Call the vet #task-today");
   });
 
   test("withTaskTag leaves non-task tags alone", () => {
-    expect(withTaskTag("Call the vet #work #tasks-inbox", "#tasks-today")).toBe(
-      "Call the vet #work #tasks-today"
+    expect(withTaskTag("Call the vet #work #task", "#task-today")).toBe(
+      "Call the vet #work #task-today"
     );
   });
 
   test("taskTagOf reads the task tag, ignoring other tags", () => {
-    expect(taskTagOf("Call the vet #work #tasks-nearterm")).toBe("#tasks-nearterm");
+    expect(taskTagOf("Call the vet #work #task-todo")).toBe("#task-todo");
     expect(taskTagOf("Call the vet #work")).toBeNull();
   });
 
   test("withoutTaskTag removes the task tag and its separator", () => {
-    expect(withoutTaskTag("Call the vet #tasks-today")).toBe("Call the vet");
+    expect(withoutTaskTag("Call the vet #task-today")).toBe("Call the vet");
     expect(withoutTaskTag("Call the vet")).toBe("Call the vet");
   });
 
@@ -99,32 +99,47 @@ test.describe("tag arithmetic", () => {
 // ── List ↔ tag naming ─────────────────────────────────────────────────────────────
 
 test.describe("list name normalization", () => {
-  test("lower-cases and replaces spaces with dashes", () => {
-    expect(listNameToTag("Tasks Longterm")).toBe("tasks-longterm");
-    expect(listNameToTag("Tasks Nearterm")).toBe("tasks-nearterm");
+  test("lower-cases, replaces spaces with dashes, and gives the current tag", () => {
+    expect(listNameToTag("Tasks Today")).toBe("task-today");
+    expect(listNameToTag("Tasks Todo")).toBe("task-todo");
+    expect(listNameToTag("Tasks Backlog")).toBe("task");
+    expect(listNameToTag("Task Errands")).toBe("task-errands");
   });
 
   test("a name already in tag form passes through unchanged", () => {
-    expect(listNameToTag("tasks-nearterm")).toBe("tasks-nearterm");
+    for (const tag of ["task", "task-todo", "task-today", "task-done", "task-errands"]) {
+      expect(listNameToTag(tag)).toBe(tag);
+    }
+  });
+
+  test("a list named after an older tag lands in the list that tag means now (#307)", () => {
+    for (const name of ["Tasks Inbox", "Tasks Nearterm", "Tasks Longterm"]) {
+      expect(listNameToTag(name)).toBe("task");
+    }
   });
 
   test("drops punctuation and collapses repeated separators", () => {
-    expect(listNameToTag("Tasks: Today")).toBe("tasks-today");
-    expect(listNameToTag("Tasks  Longterm")).toBe("tasks-longterm");
-    expect(listNameToTag("Tasks - Longterm")).toBe("tasks-longterm");
-    expect(listNameToTag("  Tasks Today  ")).toBe("tasks-today");
+    expect(listNameToTag("Tasks: Today")).toBe("task-today");
+    expect(listNameToTag("Tasks  Todo")).toBe("task-todo");
+    expect(listNameToTag("Tasks - Todo")).toBe("task-todo");
+    expect(listNameToTag("  Tasks Today  ")).toBe("task-today");
   });
 
-  test("only tasks-* lists are in scope", () => {
+  test("only task lists are in scope", () => {
     expect(isSyncedListName("Tasks Today")).toBe(true);
+    expect(isSyncedListName("Tasks Backlog")).toBe(true);
+    expect(isSyncedListName("Tasks Errands")).toBe(true);
     expect(isSyncedListName("Groceries")).toBe(false);
-    // Bare "Tasks" yields "tasks", which has no suffix and is not a task tag.
+    expect(isSyncedListName("Taskmaster")).toBe(false);
+    // Bare "Tasks" yields "tasks", which is not a task tag.
     expect(isSyncedListName("Tasks")).toBe(false);
   });
 
   test("tagToListName title-cases for list creation, and round-trips", () => {
-    expect(tagToListName("tasks-longterm")).toBe("Tasks Longterm");
-    for (const tag of ["tasks-inbox", "tasks-today", "tasks-nearterm", "tasks-longterm"]) {
+    expect(tagToListName("task-today")).toBe("Tasks Today");
+    expect(tagToListName("task")).toBe("Tasks Backlog");
+    expect(tagToListName("#task-errands")).toBe("Task Errands");
+    for (const tag of ["task", "task-todo", "task-today", "task-errands", "tasks-errands"]) {
       expect(listNameToTag(tagToListName(tag))).toBe(tag);
     }
   });
@@ -172,29 +187,29 @@ test.describe("due dates", () => {
 // ── Tag resolution ────────────────────────────────────────────────────────────────
 
 test.describe("resolveTaskTag precedence", () => {
-  test("a completed task is #tasks-done, outranking both due date and list", () => {
+  test("a completed task is #task-done, outranking both due date and list", () => {
     const t = task({ status: "completed", due: "2026-08-04T00:00:00.000Z" });
-    expect(resolveTaskTag(t, "tasks-nearterm", AUG_4)).toBe("#tasks-done");
+    expect(resolveTaskTag(t, "task-todo", AUG_4)).toBe("#task-done");
   });
 
   /** The whole point of the due-date rule: Assistant sets due=today instead of the list. */
-  test("a task due today is #tasks-today even when it lives in another list", () => {
+  test("a task due today is #task-today even when it lives in another list", () => {
     const t = task({ due: "2026-08-04T00:00:00.000Z" });
-    expect(resolveTaskTag(t, "tasks-nearterm", AUG_4)).toBe("#tasks-today");
+    expect(resolveTaskTag(t, "task-todo", AUG_4)).toBe("#task-today");
   });
 
-  test("an overdue task is #tasks-today", () => {
+  test("an overdue task is #task-today", () => {
     const t = task({ due: "2026-07-30T00:00:00.000Z" });
-    expect(resolveTaskTag(t, "tasks-longterm", AUG_4)).toBe("#tasks-today");
+    expect(resolveTaskTag(t, "task", AUG_4)).toBe("#task-today");
   });
 
   test("a task due later keeps its list's tag", () => {
     const t = task({ due: "2026-09-01T00:00:00.000Z" });
-    expect(resolveTaskTag(t, "tasks-longterm", AUG_4)).toBe("#tasks-longterm");
+    expect(resolveTaskTag(t, "task", AUG_4)).toBe("#task");
   });
 
   test("a task with no due date keeps its list's tag", () => {
-    expect(resolveTaskTag(task(), "tasks-nearterm", AUG_4)).toBe("#tasks-nearterm");
+    expect(resolveTaskTag(task(), "task-todo", AUG_4)).toBe("#task-todo");
   });
 });
 
@@ -202,38 +217,38 @@ test.describe("resolveTaskTag precedence", () => {
 
 test.describe("task ↔ note field mapping", () => {
   test("a pulled task uses the house `Title #tag` convention", () => {
-    expect(taskToNoteContent(task(), "#tasks-nearterm")).toBe("Call the vet #tasks-nearterm");
+    expect(taskToNoteContent(task(), "#task-todo")).toBe("Call the vet #task-todo");
   });
 
   test("task notes become the body, below the title line", () => {
     const t = task({ notes: "Bring the carrier" });
-    expect(taskToNoteContent(t, "#tasks-nearterm")).toBe(
-      "Call the vet #tasks-nearterm\nBring the carrier"
+    expect(taskToNoteContent(t, "#task-todo")).toBe(
+      "Call the vet #task-todo\nBring the carrier"
     );
   });
 
   test("an empty task title never yields a tag-only note, which the app would discard", () => {
-    expect(taskToNoteContent(task({ title: "" }), "#tasks-inbox")).toBe(
-      "Untitled task #tasks-inbox"
+    expect(taskToNoteContent(task({ title: "" }), "#task")).toBe(
+      "Untitled task #task"
     );
   });
 
   test("the pushed title drops the task tag, since the list encodes it", () => {
-    expect(noteToTaskFields("Call the vet #tasks-nearterm")).toEqual({
+    expect(noteToTaskFields("Call the vet #task-todo")).toEqual({
       title: "Call the vet",
       notes: "",
     });
   });
 
   test("the pushed title preserves non-task tags, so nothing is lost", () => {
-    expect(noteToTaskFields("Call the vet #work #tasks-nearterm")).toEqual({
+    expect(noteToTaskFields("Call the vet #work #task-todo")).toEqual({
       title: "Call the vet #work",
       notes: "",
     });
   });
 
   test("lines below the first become task notes verbatim", () => {
-    expect(noteToTaskFields("Call the vet #tasks-nearterm\nBring the carrier\nAsk about food")).toEqual({
+    expect(noteToTaskFields("Call the vet #task-todo\nBring the carrier\nAsk about food")).toEqual({
       title: "Call the vet",
       notes: "Bring the carrier\nAsk about food",
     });
@@ -241,7 +256,7 @@ test.describe("task ↔ note field mapping", () => {
 
   test("pull then push round-trips without drift", () => {
     const original = task({ notes: "Bring the carrier" });
-    const content = taskToNoteContent(original, "#tasks-nearterm");
+    const content = taskToNoteContent(original, "#task-todo");
     expect(noteToTaskFields(content)).toEqual({
       title: original.title,
       notes: original.notes,
@@ -252,44 +267,50 @@ test.describe("task ↔ note field mapping", () => {
 // ── Due-date push (the oscillation fix) ───────────────────────────────────────────
 
 test.describe("dueActionForTag", () => {
-  test("#tasks-today sets a due date of today", () => {
-    expect(dueActionForTag("#tasks-today", null, AUG_4)).toEqual({
+  test("#task-today sets a due date of today", () => {
+    expect(dueActionForTag("#task-today", null, AUG_4)).toEqual({
       kind: "set",
       due: "2026-08-04T00:00:00.000Z",
     });
   });
 
-  test("#tasks-today with today's due date already set is left alone", () => {
-    expect(dueActionForTag("#tasks-today", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
+  test("#task-today with today's due date already set is left alone", () => {
+    expect(dueActionForTag("#task-today", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
       kind: "keep",
     });
   });
 
   /**
-   * Without this, retagging a due-today task to #tasks-nearterm leaves due=today in place,
-   * and the very next pull resolves it back to #tasks-today — forever. See #138.
+   * Without this, retagging a due-today task to #task-todo leaves due=today in place,
+   * and the very next pull resolves it back to #task-today — forever. See #138.
    */
   test("retagging away from today clears a due date that is on or before today", () => {
-    expect(dueActionForTag("#tasks-nearterm", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
+    expect(dueActionForTag("#task-todo", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
       kind: "clear",
     });
-    expect(dueActionForTag("#tasks-nearterm", "2026-07-28T00:00:00.000Z", AUG_4)).toEqual({
+    expect(dueActionForTag("#task-todo", "2026-07-28T00:00:00.000Z", AUG_4)).toEqual({
       kind: "clear",
     });
   });
 
   test("a future due date is never touched", () => {
-    expect(dueActionForTag("#tasks-nearterm", "2026-09-01T00:00:00.000Z", AUG_4)).toEqual({
+    expect(dueActionForTag("#task-todo", "2026-09-01T00:00:00.000Z", AUG_4)).toEqual({
       kind: "keep",
     });
   });
 
   test("a task with no due date and no today tag needs no change", () => {
-    expect(dueActionForTag("#tasks-nearterm", null, AUG_4)).toEqual({ kind: "keep" });
+    expect(dueActionForTag("#task-todo", null, AUG_4)).toEqual({ kind: "keep" });
   });
 
-  test("#tasks-done leaves the due date as it is", () => {
-    expect(dueActionForTag("#tasks-done", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
+  test("a note still carrying an older tag gets the same due date treatment (#307)", () => {
+    expect(dueActionForTag("#tasks-today", null, AUG_4)).toEqual(dueActionForTag("#task-today", null, AUG_4));
+    expect(dueActionForTag("#tasks-done", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({ kind: "keep" });
+    expect(dueActionForTag("#tasks-nearterm", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({ kind: "clear" });
+  });
+
+  test("#task-done leaves the due date as it is", () => {
+    expect(dueActionForTag("#task-done", "2026-08-04T00:00:00.000Z", AUG_4)).toEqual({
       kind: "keep",
     });
   });
@@ -299,11 +320,11 @@ test.describe("dueActionForTag", () => {
 
 test.describe("change detection", () => {
   test("the note hash covers title, body and tag", () => {
-    const base = noteSyncHash("Call the vet #tasks-nearterm");
-    expect(noteSyncHash("Call the vet #tasks-nearterm")).toBe(base);
-    expect(noteSyncHash("Call the dentist #tasks-nearterm")).not.toBe(base);
-    expect(noteSyncHash("Call the vet #tasks-today")).not.toBe(base);
-    expect(noteSyncHash("Call the vet #tasks-nearterm\nBring carrier")).not.toBe(base);
+    const base = noteSyncHash("Call the vet #task-todo");
+    expect(noteSyncHash("Call the vet #task-todo")).toBe(base);
+    expect(noteSyncHash("Call the dentist #task-todo")).not.toBe(base);
+    expect(noteSyncHash("Call the vet #task-today")).not.toBe(base);
+    expect(noteSyncHash("Call the vet #task-todo\nBring carrier")).not.toBe(base);
   });
 
   test("the task hash covers title, notes, status and due", () => {
@@ -349,15 +370,15 @@ test.describe("change detection", () => {
 
 test.describe("conflict merge", () => {
   test("the losing text is preserved under a #sync-conflict marker, never dropped", () => {
-    const merged = mergeConflict("Call the vet #tasks-today", "Call the dentist");
-    expect(merged).toContain("Call the vet #tasks-today");
+    const merged = mergeConflict("Call the vet #task-today", "Call the dentist");
+    expect(merged).toContain("Call the vet #task-today");
     expect(merged).toContain("#sync-conflict");
     expect(merged).toContain("Call the dentist");
   });
 
   test("identical text on both sides needs no conflict block", () => {
-    expect(mergeConflict("Call the vet #tasks-today", "Call the vet")).toBe(
-      "Call the vet #tasks-today"
+    expect(mergeConflict("Call the vet #task-today", "Call the vet")).toBe(
+      "Call the vet #task-today"
     );
   });
 });

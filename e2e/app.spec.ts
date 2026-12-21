@@ -843,11 +843,10 @@ test.describe("Tag Search", () => {
 test.describe("Tag Search Keyboard Shortcuts", () => {
   // Seed notes don't have tasks tags, so we verify filter is applied via search bar value and list count
   const shortcuts: Array<{ keys: string[]; tag: string }> = [
-    { keys: ["t", "i"], tag: "#tasks-inbox" },
-    { keys: ["t", "t"], tag: "#tasks-today" },
-    { keys: ["t", "n"], tag: "#tasks-nearterm" },
-    { keys: ["t", "l"], tag: "#tasks-longterm" },
-    { keys: ["t", "d"], tag: "#tasks-done" },
+    { keys: ["t", "b"], tag: "#task" },
+    { keys: ["t", "o"], tag: "#task-todo" },
+    { keys: ["t", "t"], tag: "#task-today" },
+    { keys: ["t", "d"], tag: "#task-done" },
   ];
 
   for (const { keys, tag } of shortcuts) {
@@ -871,18 +870,18 @@ test.describe("Tag Search Keyboard Shortcuts", () => {
     await page.keyboard.press("e"); // enter editing
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
     await page.keyboard.press("t");
-    await page.keyboard.press("i");
+    await page.keyboard.press("b");
     const searchInput = page.getByTestId("top-pane").getByRole("searchbox");
-    await expect(searchInput).not.toHaveValue("#tasks-inbox");
+    await expect(searchInput).not.toHaveValue("#task");
   });
 
   test("shortcut does not fire in search state", async ({ page }) => {
     await page.keyboard.press("/"); // enter search
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "search");
-    // type 't' then 'i' while still in search state — should not trigger shortcut
+    // type 't' then 'b' while still in search state — should not trigger shortcut
     const searchInput = page.getByTestId("top-pane").getByRole("searchbox");
-    await searchInput.pressSequentially("ti");
-    await expect(searchInput).not.toHaveValue("#tasks-inbox");
+    await searchInput.pressSequentially("tb");
+    await expect(searchInput).toHaveValue("tb");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "search");
   });
 
@@ -895,18 +894,42 @@ test.describe("Tag Search Keyboard Shortcuts", () => {
   });
 
   test("pressing 't' then a shortcut key selects the first matching note", async ({ page }) => {
-    // Add a note with #tasks-inbox so there's something to select
+    // Add a note with #task so there's something to select
     await page.keyboard.press("c");
     const editor = page.getByTestId("content-pane").getByRole("textbox");
-    await editor.fill("My inbox task #tasks-inbox");
+    await editor.fill("My backlog item #task");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
 
     await page.keyboard.press("t");
-    await page.keyboard.press("i");
+    await page.keyboard.press("b");
 
     const selected = page.getByTestId("list-pane").locator("[data-selected='true']");
-    await expect(selected).toContainText("#tasks-inbox");
+    await expect(selected).toContainText("My backlog item #task");
+  });
+
+  test("a list shows notes tagged before the rename, and leaves their text alone (#307)", async ({ page }) => {
+    const oldNotes: Array<[string, string]> = [
+      ["b", "From the inbox #tasks-inbox"],
+      ["b", "For the near term #tasks-nearterm"],
+      ["b", "For the long term #tasks-longterm"],
+      ["t", "Due today #tasks-today"],
+      ["d", "All finished #tasks-done"],
+    ];
+    for (const [, content] of oldNotes) {
+      await page.keyboard.press("Shift+C");
+      await page.getByTestId("content-pane").getByRole("textbox").fill(content);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("app")).toHaveAttribute("data-state", "idle");
+    }
+    const items = page.getByTestId("list-pane").getByTestId("note-item");
+    for (const list of ["b", "o", "t", "d"]) {
+      await page.keyboard.press("t");
+      await page.keyboard.press(list);
+      const expected = oldNotes.filter(([l]) => l === list).map(([, content]) => content);
+      await expect(items).toHaveCount(expected.length);
+      for (const content of expected) await expect(items.filter({ hasText: content })).toHaveCount(1);
+    }
   });
 });
 
@@ -1856,15 +1879,12 @@ test.describe("Task-move overlay (t+m)", () => {
     await expect(page.getByTestId("task-move-overlay")).toBeVisible();
   });
 
-  test("overlay lists all five task tags including done", async ({ page }) => {
+  test("overlay names the four lists, backlog first, with their tags", async ({ page }) => {
     await page.keyboard.press("t");
     await page.keyboard.press("m");
-    const overlay = page.getByTestId("task-move-overlay");
-    await expect(overlay).toContainText("#tasks-inbox");
-    await expect(overlay).toContainText("#tasks-today");
-    await expect(overlay).toContainText("#tasks-nearterm");
-    await expect(overlay).toContainText("#tasks-longterm");
-    await expect(overlay).toContainText("#tasks-done");
+    await expect(page.getByTestId("task-move-overlay").getByTestId("task-move-item")).toHaveText([
+      "backlog #task", "todo #task-todo", "today #task-today", "done #task-done",
+    ]);
   });
 
   test("first tag is highlighted by default", async ({ page }) => {
@@ -1911,23 +1931,40 @@ test.describe("Task-move overlay (t+m)", () => {
     // First item is selected by default — press Enter
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("task-move-overlay")).not.toBeVisible();
-    await expect(page.getByTestId("content-pane")).toContainText("#tasks-");
+    await expect(page.getByTestId("content-pane")).toContainText("My note without a task tag #task");
   });
 
   test("Enter replaces existing task tag", async ({ page }) => {
     await page.keyboard.press("c");
     const editor = page.getByTestId("content-pane").getByRole("textbox");
-    await editor.fill("My note #tasks-inbox");
+    await editor.fill("My note #task");
     await page.keyboard.press("Escape");
 
-    // Open task-move, navigate to #tasks-today (second item), apply
+    // Open task-move, navigate to todo (second item), apply
     await page.keyboard.press("t");
     await page.keyboard.press("m");
     await page.keyboard.press("j"); // move to second item
     await page.keyboard.press("Enter");
 
-    await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
-    await expect(page.getByTestId("content-pane")).toContainText("#tasks-today");
+    await expect(page.getByTestId("content-pane")).toContainText("My note #task-todo");
+  });
+
+  test("moving a note with an older tag gives it the current one, and z puts the old one back (#307)", async ({ page }) => {
+    await page.keyboard.press("c");
+    await page.getByTestId("content-pane").getByRole("textbox").fill("Call the vet #tasks-nearterm");
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("t");
+    await page.keyboard.press("m");
+    // The old tag counts as backlog use, so backlog leads the most-recent-first order.
+    await expect(page.getByTestId("task-move-item").first()).toHaveText("backlog #task");
+    await page.getByTestId("task-move-item").filter({ hasText: "#task-today" }).click();
+    await expect(page.getByTestId("content-pane")).toContainText("Call the vet #task-today");
+    await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-");
+
+    await page.getByTestId("app").focus();
+    await page.keyboard.press("z");
+    await expect(page.getByTestId("content-pane")).toContainText("Call the vet #tasks-nearterm");
   });
 
   test("t+m does not fire from editing state", async ({ page }) => {
@@ -2688,7 +2725,7 @@ test.describe("Compose in search context (#93, #99, #100, #101)", () => {
     await page.keyboard.press("t");
     await page.keyboard.press("c");
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
-    await expect(editorOf(page)).toHaveValue(" #tasks-today");
+    await expect(editorOf(page)).toHaveValue(" #task-today");
   });
 });
 
@@ -2844,34 +2881,33 @@ test.describe("Undo / redo note actions (#117)", () => {
 
     test("z removes a task tag the move had added", async ({ page }) => {
       await moveToTaskList(page);
-      await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).toContainText("#task");
       await page.keyboard.press("z");
-      await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
-      await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-");
+      await expect(page.getByTestId("content-pane")).not.toContainText("#task");
     });
 
     test("Shift+Z re-applies the task tag", async ({ page }) => {
       await moveToTaskList(page);
       await page.keyboard.press("z");
-      await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).not.toContainText("#task");
       await page.keyboard.press("Shift+Z");
-      await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).toContainText("#task");
     });
 
     test("z restores the note's previous task tag rather than removing it", async ({ page }) => {
-      // First move puts the note in #tasks-inbox
+      // First move puts the note in #task
       await moveToTaskList(page);
-      await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).toContainText("#task");
       // Second move sends it to a different list
       await page.keyboard.press("t");
       await page.keyboard.press("m");
       await expect(page.getByTestId("task-move-overlay")).toBeVisible();
       await page.keyboard.press("j");
       await page.keyboard.press("Enter");
-      await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
-      // Undo goes back to #tasks-inbox, not to no tag at all
+      await expect(page.getByTestId("content-pane")).toContainText("#task-todo");
+      // Undo goes back to #task, not to no tag at all
       await page.keyboard.press("z");
-      await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).toContainText(/#task(?![\w-])/);
     });
 
     test("z undoes a task move made by clicking the overlay", async ({ page }) => {
@@ -2879,10 +2915,10 @@ test.describe("Undo / redo note actions (#117)", () => {
       await page.keyboard.press("m");
       await page.getByTestId("task-move-item").first().click();
       await expect(page.getByTestId("task-move-overlay")).not.toBeVisible();
-      await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).toContainText("#task");
       await page.getByTestId("app").focus();
       await page.keyboard.press("z");
-      await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
+      await expect(page.getByTestId("content-pane")).not.toContainText("#task");
     });
   });
 

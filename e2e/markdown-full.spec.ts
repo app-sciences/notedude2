@@ -87,11 +87,11 @@ test.describe("blocks", () => {
   });
 
   test("a pipe table renders as a table, with tags intact in its cells", async ({ page }) => {
-    await showNote(page, "Stock\n| item | qty |\n|---|--:|\n| milk | 2 |\n| eggs #tasks-today | 12 |");
+    await showNote(page, "Stock\n| item | qty |\n|---|--:|\n| milk | 2 |\n| eggs #task-today | 12 |");
     const table = pane(page).getByTestId("md-table");
     await expect(table.locator("th")).toHaveText(["item", "qty"]);
     await expect(table.locator("tbody tr")).toHaveCount(2);
-    await expect(table.locator("td").nth(2)).toHaveText("eggs #tasks-today");
+    await expect(table.locator("td").nth(2)).toHaveText("eggs #task-today");
     await expect(table.locator("td").nth(1)).toHaveCSS("text-align", "right");
   });
 });

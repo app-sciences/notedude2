@@ -34,6 +34,8 @@ test("commands are found by intent words, by prefix, ignoring case", () => {
   assert.ok(ids("/dark").includes("toggleTheme"));
   assert.ok(ids("/dark mode").includes("toggleTheme"));
   assert.ok(ids("/today").includes("tasksToday"));
+  assert.ok(ids("/backlog").includes("tasksBacklog"));
+  assert.ok(ids("/todo").includes("tasksTodo"));
   assert.ok(ids("/heading").includes("heading2"));
 });
 
