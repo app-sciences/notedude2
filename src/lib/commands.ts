@@ -53,12 +53,11 @@ export const MENU_COMMANDS: MenuCommand[] = [
   { id: "historyBack", label: "Back in history", keys: "⌘[", words: "previous note navigate", replay: [k("[", "BracketLeft", cmd)], expect: "history" },
   { id: "historyForward", label: "Forward in history", keys: "⌘]", words: "next note navigate", replay: [k("]", "BracketRight", cmd)], expect: "history" },
   // Tasks
-  { id: "tasksInbox", label: "Show #tasks-inbox", keys: "t → i", words: "todo task list filter", replay: [letter("t"), letter("i")], expect: "taskFilter" },
-  { id: "tasksToday", label: "Show #tasks-today", keys: "t → t", words: "todo task list filter", replay: [letter("t"), letter("t")], expect: "taskFilter" },
-  { id: "tasksNearterm", label: "Show #tasks-nearterm", keys: "t → n", words: "todo task list filter soon", replay: [letter("t"), letter("n")], expect: "taskFilter" },
-  { id: "tasksLongterm", label: "Show #tasks-longterm", keys: "t → l", words: "todo task list filter later", replay: [letter("t"), letter("l")], expect: "taskFilter" },
-  { id: "tasksDone", label: "Show #tasks-done", keys: "t → d", words: "todo task list filter finished", replay: [letter("t"), letter("d")], expect: "taskFilter" },
-  { id: "taskMove", label: "Move note to a task list", keys: "t → m", words: "todo task done", replay: [letter("t"), letter("m")], expect: "openTaskMove" },
+  { id: "tasksBacklog", label: "Show backlog (#task)", keys: "t → b", words: "todo task list filter inbox later", replay: [letter("t"), letter("b")], expect: "taskFilter" },
+  { id: "tasksTodo", label: "Show todo (#task-todo)", keys: "t → o", words: "task list filter priority next", replay: [letter("t"), letter("o")], expect: "taskFilter" },
+  { id: "tasksToday", label: "Show today (#task-today)", keys: "t → t", words: "todo task list filter", replay: [letter("t"), letter("t")], expect: "taskFilter" },
+  { id: "tasksDone", label: "Show done (#task-done)", keys: "t → d", words: "todo task list filter finished", replay: [letter("t"), letter("d")], expect: "taskFilter" },
+  { id: "taskMove", label: "Move note to a task list", keys: "t → m", words: "backlog todo today task done", replay: [letter("t"), letter("m")], expect: "openTaskMove" },
   // Formatting (while editing)
   { id: "heading1", label: "Title", keys: "⌥⌘1", words: "heading format h1 large", replay: [digit("1", { ...cmd, altKey: true })], expect: "heading", needsEditor: true },
   { id: "heading2", label: "Heading", keys: "⌥⌘2", words: "format h2", replay: [digit("2", { ...cmd, altKey: true })], expect: "heading", needsEditor: true },

@@ -2,11 +2,12 @@
  * Field mapping between a Google task and a notedude note. See #138.
  */
 import { withoutTaskTag } from "../tags";
+import { canonicalTaskTag } from "../taskLists";
 import { dueDateKey, dueValueForLocalDate, isDueOnOrBeforeToday, localDateKey } from "./dates";
 import type { GTask } from "./types";
 
-export const DONE_TAG = "#tasks-done";
-export const TODAY_TAG = "#tasks-today";
+export const DONE_TAG = "#task-done";
+export const TODAY_TAG = "#task-today";
 
 /** A task with an empty title would otherwise yield a tag-only note, which the app discards. */
 export const UNTITLED = "Untitled task";
@@ -14,8 +15,8 @@ export const UNTITLED = "Untitled task";
 /**
  * Which tag a task should carry, in precedence order:
  *
- *   1. completed              → #tasks-done
- *   2. due on or before today → #tasks-today
+ *   1. completed              → #task-done
+ *   2. due on or before today → #task-today
  *   3. otherwise              → the tag derived from its list
  *
  * Rule 2 exists because Gemini Assistant, told "tasks today", sets a due date of today rather
@@ -52,8 +53,8 @@ export type DueAction = { kind: "set"; due: string } | { kind: "clear" } | { kin
  * What to do with a task's due date when pushing the note's tag.
  *
  * The clearing branch is what stops the two systems oscillating. Retagging a due-today task to
- * #tasks-nearterm has to remove the due date, or resolveTaskTag pulls it straight back to
- * #tasks-today on the next pass, forever. Only a due date that would trigger that rule is
+ * #task-todo has to remove the due date, or resolveTaskTag pulls it straight back to
+ * #task-today on the next pass, forever. Only a due date that would trigger that rule is
  * cleared — a future due date is the user's and is never touched.
  */
 export function dueActionForTag(
@@ -61,13 +62,14 @@ export function dueActionForTag(
   currentDue: string | null | undefined,
   now: Date
 ): DueAction {
-  if (tag === TODAY_TAG) {
+  const list = canonicalTaskTag(tag); // a note may still carry a tag from before #307
+  if (list === TODAY_TAG) {
     return dueDateKey(currentDue) === localDateKey(now)
       ? { kind: "keep" }
       : { kind: "set", due: dueValueForLocalDate(now) };
   }
   // Completion outranks the due date in resolveTaskTag, so a done task cannot oscillate and
   // its due date is left as the user set it.
-  if (tag === DONE_TAG) return { kind: "keep" };
+  if (list === DONE_TAG) return { kind: "keep" };
   return isDueOnOrBeforeToday(currentDue, now) ? { kind: "clear" } : { kind: "keep" };
 }

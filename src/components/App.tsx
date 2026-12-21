@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
+import { TASK_LISTS, canonicalTaskTag } from "../lib/taskLists";
 import { inheritedTags, sortNotes, extractTags, getHashTokenBeforeCursor, pendingSafeUpdatedAt, noteMatchesQuery, type Note } from "../lib/noteList";
 import {
   isMacPlatform,
@@ -17,11 +18,11 @@ import { showAttachment } from "../lib/attachmentOpen";
 import { AttachmentView } from "./AttachmentView";
 import {
   ARCHIVED_TAG,
-  TASK_TAG_RE,
   isArchivedContent,
   appendTag,
   stripTag,
   stripAllTags,
+  taskTagOf,
   withTaskTag,
   withoutTaskTag,
 } from "../lib/tags";
@@ -171,10 +172,12 @@ function normalizeTarget(raw: string): string {
   return trimmed.startsWith("#") ? trimmed : `#${trimmed}`;
 }
 
-// Renaming a tag into #archived would archive every note carrying it, and into a #tasks-*
-// list would move them all. Both are expensive, and neither reads as a rename to the user
+const TASK_LIST_NAMES = Object.fromEntries(TASK_LISTS.map((l) => [l.tag, l.name]));
+
+// Renaming a tag into #archived would archive every note carrying it, and into a task list's
+// tag would move them all. Both are expensive, and neither reads as a rename to the user
 // who triggered it, so neither is offered.
-const BLOCKED_TARGET_RE = /^#archived$|^#tasks-/i;
+const BLOCKED_TARGET_RE = /^#archived$|^#task$|^#tasks?-/i;
 
 /** Why this target cannot be used, or null. An empty target is the delete case, not a refusal. */
 function targetRefusal(raw: string): string | null {
@@ -297,11 +300,10 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["#",       "indicator: tag-pinned (first tag matches active search)"],
   ]],
   ["todude (to do list)", [
-    ["t → i",   "#tasks-inbox"],
-    ["t → t",   "#tasks-today"],
-    ["t → n",   "#tasks-nearterm"],
-    ["t → l",   "#tasks-longterm"],
-    ["t → d",   "#tasks-done"],
+    ["t → b",   "backlog: every new task starts here (#task)"],
+    ["t → o",   "todo: high priority only (#task-todo)"],
+    ["t → t",   "today: what you do today (#task-today)"],
+    ["t → d",   "done (#task-done)"],
     ["t → m",   "move note to a task list (incl. done)"],
     ["⇧⌘L",     "while editing: make the line a checklist item ☐; again removes it (⇧⌘T too, where the browser allows)"],
     ["⇧⌘I",     "while editing: mark it ◐ in progress; again to untick"],
@@ -526,10 +528,14 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   // Tag suggestions are drawn from active notes only (#90).
   const activeNotes = notes.filter((n) => !isArchived(n));
 
-  const TASK_TAGS = ["#tasks-inbox", "#tasks-today", "#tasks-nearterm", "#tasks-longterm", "#tasks-done"];
   const taskTagsSorted = (() => {
-    const recency = new Map(extractTags(activeNotes).filter(t => TASK_TAGS.includes(t.tag)).map(t => [t.tag, t.lastUsed]));
-    return [...TASK_TAGS].sort((a, b) => (recency.get(b) ?? 0) - (recency.get(a) ?? 0));
+    const recency = new Map<string, number>();
+    // extractTags is newest first, so the first spelling seen of a list is its latest use.
+    for (const { tag, lastUsed } of extractTags(activeNotes)) {
+      const list = canonicalTaskTag(tag);
+      if (!recency.has(list)) recency.set(list, lastUsed);
+    }
+    return TASK_LISTS.map((l) => l.tag).sort((a, b) => (recency.get(b) ?? 0) - (recency.get(a) ?? 0));
   })();
 
   // The note under the editor, if any. It is exempt from filtering below.
@@ -580,7 +586,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     const sorted = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
     const isActiveTagPinned = (n: Note) => {
       const firstTag = n.content.match(/#[\w-]+/)?.[0]?.toLowerCase();
-      return n.tagPinned && !!firstTag && activeQueryTags.has(firstTag);
+      return n.tagPinned && !!firstTag && (activeQueryTags.has(firstTag) || activeQueryTags.has(canonicalTaskTag(firstTag)));
     };
     const applyTagPin = (arr: Note[]) => activeQueryTags.size === 0 ? arr : [...arr].sort((a, b) => {
       const aTp = isActiveTagPinned(a);
@@ -1108,7 +1114,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const applyTaskTag = useCallback((noteId: string, tag: string) => {
     const note = notesRef.current.find((n) => n.id === noteId);
     if (!note) return;
-    const before = note.content.match(TASK_TAG_RE)?.[0] ?? null;
+    const before = taskTagOf(note.content);
     const content = withTaskTag(note.content, tag);
     setNotes((prev) => prev.map((n) => n.id === noteId ? { ...n, content, updatedAt: Date.now() } : n));
     writeNoteContent(noteId, content);
@@ -2095,7 +2101,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           if (!activeFilter.trim()) preSearchIdRef.current = selectedId || null;
           setActiveFilter(cmd.tag);
           setFilterQuery(cmd.tag);
-          const match = sortNotes(notes).find((n) => new RegExp(`(?:^|\\s)${cmd.tag}(?:\\s|$)`, "i").test(n.content));
+          const match = sortNotes(notes).find((n) => noteMatchesQuery(n.content, cmd.tag));
           if (match) setSelectedId(match.id);
           return;
         }
@@ -2572,6 +2578,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         {showTaskMove && (
           <TaskMoveDialog
             tags={taskTagsSorted}
+            names={TASK_LIST_NAMES}
             selectedIndex={taskMoveIndex}
             onSelect={(tag) => { if (selectedId) applyTaskTag(selectedId, tag); }}
             onDismiss={() => setShowTaskMove(false)}

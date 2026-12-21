@@ -64,12 +64,12 @@ export type HeadingKey = 1 | 2 | 3;
 export type TaskKey = "todo" | "progress" | "done";
 export type ListKey = "bullet" | "dash" | "number";
 
+/** `t` then this key shows that task list: backlog, tOdo, today, done (#307). */
 export const TASK_FILTERS: Record<string, string> = {
-  i: "#tasks-inbox",
-  t: "#tasks-today",
-  n: "#tasks-nearterm",
-  l: "#tasks-longterm",
-  d: "#tasks-done",
+  b: "#task",
+  o: "#task-todo",
+  t: "#task-today",
+  d: "#task-done",
 };
 
 export type Command =

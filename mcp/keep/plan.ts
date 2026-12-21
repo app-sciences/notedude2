@@ -123,7 +123,7 @@ export function planSync({ notes, keepNotes, mappings, onLeaveScope }: PlanInput
     if (scope.inScope) {
       push.push({ kind: "create-keep", noteId: n.id, content: canonical(n.content) });
     } else if (scope.reason === "too-large") {
-      // Only genuine failures are reported; a #tasks-* note not syncing is by design.
+      // Only genuine failures are reported; a task note not syncing is by design.
       reports.push({ kind: "skip", noteId: n.id, reason: "too-large" });
     }
   }
@@ -141,7 +141,7 @@ export function planSync({ notes, keepNotes, mappings, onLeaveScope }: PlanInput
     } else if (scope.reason === "too-large") {
       reports.push({ kind: "skip", keepName: k.name, reason: "too-large" });
     }
-    // A Keep note that would land out of scope (e.g. it contains #tasks-today) is
+    // A Keep note that would land out of scope (e.g. it contains #task-today) is
     // deliberately not imported: it would unlink on the next run and orphan itself.
   }
 

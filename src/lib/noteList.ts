@@ -1,3 +1,5 @@
+import { tagSpellings } from "./taskLists.ts";
+
 export interface Note {
   id: string;
   content: string;
@@ -68,15 +70,18 @@ export function pendingSafeUpdatedAt(
 
 /**
  * Whether a note matches a search / filter query: every word must appear, and a `#tag` word
- * must appear as a whole tag. An empty query matches everything.
+ * must appear as a whole tag. A task list's tag also finds the list's old tags (#307). An
+ * empty query matches everything.
  */
 export function noteMatchesQuery(content: string, query: string): boolean {
   if (!query.trim()) return true;
   const lower = content.toLowerCase();
   return query.trim().split(/\s+/).every((part) => {
     if (part.startsWith("#")) {
-      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`${escaped}(?=[\\s,.]|$)`, "i").test(content);
+      return tagSpellings(part).some((tag) => {
+        const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`${escaped}(?=[\\s,.]|$)`, "i").test(content);
+      });
     }
     return lower.includes(part.toLowerCase());
   });

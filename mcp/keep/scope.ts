@@ -3,7 +3,7 @@ import { toKeep } from "./convert.ts";
 /**
  * Which notes sync to Keep. See spec.md § What syncs.
  *
- * The rule the feature exists to enforce: everything *except* `#tasks-*` notes,
+ * The rule the feature exists to enforce: everything *except* task notes,
  * which belong to Google Tasks (#138).
  */
 
@@ -13,10 +13,11 @@ export const KEEP_TITLE_MAX = 1000;
 export const KEEP_BODY_MAX = 20000;
 
 /**
- * Task tags, matched exactly as the app's `TASK_TAG_RE` does — at least one
- * character must follow the hyphen, so a bare `#tasks` is not a task tag.
+ * Task tags, matched exactly as the app's `findTaskTag` does (src/lib/taskLists.ts): a bare
+ * `#task` (the backlog), `#task-<list>`, or the older `#tasks-<list>`. A bare `#tasks` is not a
+ * task tag, and neither is a link's `page#task-3`.
  */
-const TASK_TAG_RE = /#tasks-[\w-]+/i;
+const TASK_TAG_RE = /(?<![\w/])#(?:tasks?-[\w-]+|task(?![\w-]))/i;
 const ARCHIVED_RE = /(?<=^|\s)#archived(?=[\s,.]|$)/i;
 const CONFLICT_RE = /#sync-conflict(?=[\s,.]|$)/i;
 
