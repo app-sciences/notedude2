@@ -78,11 +78,11 @@ FIREBASE_ROUNDTRIP=true npx playwright test
 
 When `FIREBASE_ROUNDTRIP=true`:
 - Dev server starts on **port 3001** with `NEXT_PUBLIC_USE_FIREBASE_EMULATOR=true`
-- Firebase Auth (port 9099) and Firestore (port 8080) emulators start automatically
+- Firebase Auth (port 9099), Firestore (port 8080) and Storage (port 9199) emulators start automatically
 - A test user is created in the emulator and signed in headlessly via `window.__testSignIn`
-- Two tests run:
-  1. **Reload persistence** — create a note, reload, confirm it survived
-  2. **Cross-session sync** — write a note in one browser context, open a second, confirm it appears
+- Among the tests: reload persistence, cross-session sync, the Firestore rules, and
+  `e2e/attachments-roundtrip.spec.ts` (#346): attachments are read through `storage.rules`, shown
+  from `blob:` URLs, and refused to another account
 
 ## Deployment
 
@@ -150,7 +150,20 @@ Per project, as its owner (the MCP repository's README covers its own side):
    authorized redirect URI on PROD's web OAuth client (#260).
 5. **Custom domain:** connect `app.notedude.app` to PROD's web app site (Hosting, Add custom
    domain) and update the DNS records it shows.
-6. After the first green keyless deploy, delete the `FIREBASE_SERVICE_ACCOUNT_NOTEDUDE2` and
+6. **Storage CORS:** attachments are read in the browser with `getBlob` (#346), which needs the
+   bucket to allow cross-origin reads. From a checkout in Cloud Shell:
+
+   ```bash
+   gcloud storage buckets update gs://<project>.firebasestorage.app --cors-file=storage.cors.json
+   gcloud storage buckets describe gs://<project>.firebasestorage.app --format="default(cors_config)"
+   ```
+
+   `storage.cors.json` allows `GET` from any origin, which keeps preview channels and localhost
+   working. That opens nothing: every read carries the signed-in user's ID token and
+   `storage.rules` decide it. Without this step attachments fail to open, with a CORS error in
+   the console. The deploy account is not given bucket admin to do it, since that role could
+   read every user's files.
+7. After the first green keyless deploy, delete the `FIREBASE_SERVICE_ACCOUNT_NOTEDUDE2` and
    `FIREBASE_SERVICE_ACCOUNT_STAGING` secrets and disable those keys in the Cloud console.
 
 ## Keyboard Shortcuts

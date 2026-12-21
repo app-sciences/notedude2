@@ -5,11 +5,12 @@ let emulatorProcess: ChildProcess | null = null;
 async function waitForEmulators(retries = 90, delayMs = 1000) {
   for (let i = 0; i < retries; i++) {
     try {
-      const [authRes, fsRes] = await Promise.all([
+      const responses = await Promise.all([
         fetch("http://127.0.0.1:9099/"),
         fetch("http://127.0.0.1:8080/"),
+        fetch("http://127.0.0.1:9199/"),
       ]);
-      if ((authRes.ok || authRes.status === 404) && (fsRes.ok || fsRes.status === 404)) return;
+      if (responses.every((r) => r.ok || r.status === 404 || r.status === 501)) return;
     } catch {
       // not ready yet
     }
@@ -36,7 +37,8 @@ export async function clearEmulatorData() {
 export default async function globalSetup() {
   emulatorProcess = spawn(
     "firebase",
-    ["emulators:start", "--only", "auth,firestore", "--project", "notedude-mcp"],
+    // Storage too: attachments are read through storage.rules (#346).
+    ["emulators:start", "--only", "auth,firestore,storage", "--project", "notedude-mcp"],
     { stdio: "pipe", detached: false }
   );
 
