@@ -629,31 +629,60 @@ Notes on specific components:
 
 The gallery is also the set of worked usage examples the design-system export is generated from.
 
-## Analytics (Google Analytics) [GA]
+## Analytics (Plausible) [GA]
 
-Usage is measured with Google Analytics 4 via `gtag.js` (#207). The app is a static export, so the script is added to the root layout at build time and covers every route.
+*Launch scope; not yet built (#336, #224).* Usage is counted with Plausible (EU cloud): no
+cookies, nothing stored on the device, and no consent prompt anywhere. It replaces the GA4
+bootstrap of #207. The goal is usability: what confuses people and which problems they hit.
 
-### Opt-in
+### Off unless configured
 
-It loads only when `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set at build time and is a valid GA4 ID (`G-` followed by letters and digits; anything else is ignored, because the ID is written into an inline script). Without it (local dev, the test suite, forks) no script is added and the app makes no request to Google. The CI deploy build supplies the ID from a repository variable.
+The script loads only when `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` is set at build time **and** the
+region gate below allows it. Without the variable (local dev, the test suite, forks, PR previews)
+nothing loads and no request is made. Unsetting it is the kill switch.
 
-### Consent (#224)
+### Region gate (#224)
 
-Analytics runs only after the visitor agrees.
+Analytics runs only where it needs no consent. The browser reads its own time zone
+(`Intl.DateTimeFormat().resolvedOptions().timeZone`), which sends nothing, and decides before
+anything loads. One pure function (`analyticsAllowed(timeZone)`) holds the table.
 
-- The bootstrap sets gtag Consent Mode v2 with `analytics_storage` (and every ads signal) **denied** by default, so no analytics cookie is written before consent.
-- A small consent prompt appears on first visit. Accept and decline are both reachable from the keyboard and use keys that no idle shortcut uses; the prompt never blocks the app.
-- Accept grants `analytics_storage`; decline leaves it denied. The choice is stored on the device (`localStorage`) and is not asked again.
-- The choice can be changed later from the help overlay.
-- Which visitors see the prompt (everyone, or only EU/UK) is decided in #224.
+| Device time zone | Analytics |
+|---|---|
+| Any zone outside Europe | On |
+| `Europe/London`, `Europe/Zurich`, `Europe/Paris`, `Europe/Madrid`, `Atlantic/Canary`, `Africa/Ceuta`, `Europe/Rome`, `Europe/Amsterdam` | On |
+| Every other `Europe/` zone, `Atlantic/Madeira`, `Atlantic/Azores`, `Atlantic/Reykjavik`, `Asia/Nicosia`, `Asia/Famagusta` | Off |
+| Missing, `UTC`, `Etc/…` | Off |
 
-### What is tracked
+### Opt-out and notice
 
-Page views only: the automatic `page_view` that `gtag('config', …)` sends on load. No custom events.
+- The help overlay has a Tab-reachable line, `Anonymous usage stats: on (Enter to turn off)`,
+  which toggles it; the choice is kept in `localStorage`. No bare-key shortcut is added.
+- Nothing is sent when `navigator.globalPrivacyControl` is true.
+- A one-line notice at first use says usage is counted anonymously and points to `⌘/`.
+
+### What is sent
+
+Every event name and property value comes from a fixed list in code; anything else is rejected.
+Page views send the path only, never the query string or fragment (#335).
+
+| Event | Fires when | Properties |
+|---|---|---|
+| page view | The app loads | Path only |
+| `command` | A bound action runs | Action name; input method (key or pointer) |
+| `unbound_key` | A key in Idle State does nothing | The key name |
+| `chord_lapsed` | A `t`, `d`, `l` or `r` chord times out or gets an unknown second key | The first key |
+| `help_opened` | The shortcut overlay opens | How (`?` or `⌘/`); from which state |
+| `quick_undo` | Undo within 5 seconds of an action | The action undone |
+| `search_empty` | A search finds nothing | None |
+| `problem_shown` | Save failed, offline, sync conflict, import error | The kind of problem |
+| `pwa_installed` | The app is installed | Platform |
 
 ### What is never sent
 
-Note content, titles, tags and search text; no user id, email or any other identity. `anonymize_ip` is on, and Google signals and ad personalization are off.
+Note content, titles, user tags, search text, file names, user id or email, keys pressed in
+Editing or Search State, session recordings, heatmaps, or anything that follows one person
+across visits. No analytics cookie or storage write.
 
 ## Markdown [MD]
 
@@ -1617,7 +1646,7 @@ behaviour where it is settled; the tests that cover the old behaviour change wit
 |---|---|---|
 | #304 | Desktop click only selects, never enters Editing State (the `e` removal it also proposed is superseded by #314: `e` and `i` both stay) | Already the specified behaviour (**Mobile Support**, **Behaviors**); #304 tracks a hard-to-reproduce production report |
 | #303 | Donate moves from `Shift+D` to `⌘D` / `Ctrl+D`, usable from any state | Applied above. The *Donate Shortcut* tests in `e2e/app.spec.ts` still press `Shift+D` until #303 ships |
-| #224 | Analytics consent prompt | Applied above, except which visitors see it |
+| #336, #224 | Plausible instead of GA4, region gate by time zone, opt-out, no consent prompt | Applied above |
 | #312 | `⌘K` / `Ctrl+K` command palette: type an intent, pick an action, see its shortcut | Specified in #312; moves here when its design is final |
 | #316 | List shortcuts follow Google Docs instead of Apple Notes | The key mappings in #316 are still to be verified against Docs; **Markdown** keeps the current keys until then |
 
@@ -1640,7 +1669,7 @@ Playwright files in `e2e/` by section. *Gap* means no end-to-end test covers the
 | UPTIME | *Internal*: checked by `ops/monitoring/setup.sh --dry-run`, no end-to-end test |
 | THEME | `app.spec.ts` (Dark Mode), `login-theme.spec.ts` |
 | UI | `ui-gallery.spec.ts` |
-| GA | `analytics.spec.ts` (off without an ID). *Gap:* consent prompt (#224) |
+| GA | `analytics.spec.ts` covers the old GA4 bootstrap; replaced by #336 and #224 tests (region gate via `timezoneId`, opt-out, GPC, allowlist) |
 | MD | `markdown.spec.ts`, `markdown-full.spec.ts`, `checklist.spec.ts`, `empty-paste.spec.ts` |
 | ATT | `attachments.spec.ts` |
 | LIST | `app.spec.ts` (Note List Item Display, Leading blank lines, List sorts by last modified, Save flash indicator) |
