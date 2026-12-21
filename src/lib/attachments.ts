@@ -1,4 +1,4 @@
-import { ref, uploadBytes, getDownloadURL, updateMetadata } from "firebase/storage";
+import { ref, uploadBytes, getBlob, updateMetadata } from "firebase/storage";
 import { storage } from "./firebase";
 
 /**
@@ -8,8 +8,12 @@ import { storage } from "./firebase";
  */
 export interface AttachmentStore {
   upload(id: string, file: File, name: string): Promise<void>;
-  /** A URL the browser can load the file from. */
-  url(id: string): Promise<string>;
+  /**
+   * The file's bytes, typed as stored. Read as the signed-in user, so Storage rules are checked
+   * on every read. Never a download URL: that carries a token anyone holding it can use, it
+   * never expires, and Storage rules are not checked for it (#346).
+   */
+  blob(id: string): Promise<Blob>;
   /** Flags an id whose reference left every note. Purely a hint: see spec, "Storage". */
   markRemoved(id: string): Promise<void>;
   clearRemoved(id: string): Promise<void>;
@@ -27,7 +31,9 @@ export function firebaseAttachmentStore(uid: string): AttachmentStore {
         customMetadata: { name },
       });
     },
-    url: (id) => getDownloadURL(at(id)),
+    // No size argument: the SDK then slices the result, which drops its type. Size is already
+    // capped at 20 MB by storage.rules and by the MCP server.
+    blob: (id) => getBlob(at(id)),
     async markRemoved(id) {
       await updateMetadata(at(id), { customMetadata: { removedAt: new Date().toISOString() } });
     },
@@ -48,7 +54,7 @@ export function memoryAttachmentStore(): AttachmentStore {
 }
 
 function createMemoryStore(): AttachmentStore {
-  const files = new Map<string, { url: string; name: string; type: string }>();
+  const files = new Map<string, { file: File; name: string; type: string }>();
   const removed = new Set<string>();
   if (typeof window !== "undefined") {
     (window as unknown as { __testAttachments?: unknown }).__testAttachments = {
@@ -58,12 +64,12 @@ function createMemoryStore(): AttachmentStore {
   }
   return {
     async upload(id, file, name) {
-      files.set(id, { url: URL.createObjectURL(file), name, type: file.type });
+      files.set(id, { file, name, type: file.type });
     },
-    async url(id) {
+    async blob(id) {
       const f = files.get(id);
       if (!f) throw new Error("missing attachment");
-      return f.url;
+      return f.file;
     },
     async markRemoved(id) { removed.add(id); },
     async clearRemoved(id) { removed.delete(id); },

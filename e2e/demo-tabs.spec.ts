@@ -50,6 +50,40 @@ async function append(page: Page, title: string, text: string) {
 const stored = (page: Page) =>
   page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "[]") as { id: string; content: string }[], KEY);
 
+/**
+ * Another tab saving note A once per entry of `contents`, as this tab sees it: the shared array
+ * changes and a `storage` event fires. All in one task, so this tab draws nothing in between —
+ * the way saves from a fast typist arrive while this tab is busy. With `watchWrites`, every
+ * write this tab makes to the array from then on is recorded in `window.demoWrites`.
+ */
+async function savesFromAnotherTab(page: Page, contents: string[], { watchWrites = false } = {}) {
+  await page.evaluate(([k, list, watch]) => {
+    const notes = JSON.parse(localStorage.getItem(k) ?? "[]") as { id: string; updatedAt: number }[];
+    let t = Date.now();
+    for (const content of list) {
+      t += 1;
+      const next = notes.map((n) => (n.id === "qa-a" ? { ...n, content, updatedAt: t, isNew: false } : n));
+      localStorage.setItem(k, JSON.stringify(next));
+      window.dispatchEvent(new StorageEvent("storage", { key: k }));
+    }
+    if (!watch) return;
+    const w = window as unknown as { demoWrites: string[] };
+    w.demoWrites = [];
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === k) w.demoWrites.push(value);
+      return setItem.call(this, key, value);
+    };
+  }, [KEY, contents, watchWrites] as const);
+}
+
+async function oneDemoTab(page: Page) {
+  await page.goto("/");
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(seed)]);
+  await enterDemo(page);
+  await expect(page.getByTestId("list-pane")).toContainText("QA tab B");
+}
+
 test("a stale tab saving one note keeps another tab's saved edit to a different note", async ({ context }) => {
   const [one, two] = await twoDemoTabs(context);
   await append(one, "QA tab A", " A update");
@@ -104,4 +138,34 @@ test("saving the same note in both tabs keeps both versions", async ({ context }
   expect(contents).toContain("QA tab A\nA base SECOND_TAB");
   expect(contents).toContain("QA tab A\nA base FIRST_TAB");
   await expect(two.getByTestId("mode-line")).toContainText("another tab");
+});
+
+// #349: the last keystroke of an edit was sometimes undone. The tab that was only watching
+// wrote back what it had just taken in, from a view that could already be one save behind,
+// and two saves arriving before it redrew were mistaken for a conflict.
+
+test("another tab's saves arriving back to back are taken in, never kept as a conflict", async ({ page }) => {
+  await oneDemoTab(page);
+  await savesFromAnotherTab(page, ["QA tab A\nA base A u", "QA tab A\nA base A up"]);
+
+  const items = page.getByTestId("list-pane").getByTestId("note-item");
+  await expect(page.getByTestId("list-pane")).toContainText("A base A up");
+  await expect(items.filter({ hasText: "QA tab A" })).toHaveCount(1);
+  await expect(items.filter({ hasText: "A base A up" })).toHaveCount(1);
+  await expect.poll(async () => (await stored(page)).map((n) => n.content).sort())
+    .toEqual(["QA tab A\nA base A up", "QA tab B\nB base"]);
+});
+
+test("a tab that only took in another tab's save writes nothing back", async ({ page }) => {
+  await oneDemoTab(page);
+  await savesFromAnotherTab(page, ["QA tab A\nA base A update"], { watchWrites: true });
+  await expect(page.getByTestId("list-pane")).toContainText("A base A update");
+
+  // Any key that redraws the app first runs every effect still pending from taking the save in.
+  const selected = page.locator("[data-testid='note-item'][data-selected='true']");
+  const before = await selected.getAttribute("data-note-id");
+  await page.keyboard.press(before === "qa-a" ? "j" : "k");
+  await expect(selected).not.toHaveAttribute("data-note-id", before ?? "");
+
+  expect(await page.evaluate(() => (window as unknown as { demoWrites: string[] }).demoWrites)).toEqual([]);
 });

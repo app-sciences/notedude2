@@ -92,11 +92,11 @@ export default defineConfig({
     : analyticsOn
     ? [{ name: "analytics-on", testMatch: ["**/analytics-on.spec.ts"], use: { browserName: "chromium" } }]
     : useEmulator
-    ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts"], use: { browserName: "chromium" } }]
+    ? [{ name: "firebase-roundtrip", testMatch: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/attachments-roundtrip.spec.ts"], use: { browserName: "chromium" } }]
     : [
         {
           name: "chromium",
-          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/analytics-on.spec.ts", "**/sentry-on.spec.ts"],
+          testIgnore: ["**/firebase-roundtrip.spec.ts", "**/qa-launch.spec.ts", "**/attachments-roundtrip.spec.ts", "**/analytics-on.spec.ts", "**/sentry-on.spec.ts"],
           use: { browserName: "chromium" },
         },
       ],

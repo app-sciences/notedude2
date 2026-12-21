@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeDemoNotes, type DemoNote } from "./demoMerge.ts";
+import { demoSave, mergeDemoNotes, sameDemoNotes, type DemoNote } from "./demoMerge.ts";
 
 // Demo tabs share one localStorage array (#216). Each tab merges its own changes onto what is
 // stored, against the version it last read, instead of writing its whole array over it.
@@ -88,4 +88,49 @@ test("nothing changed anywhere returns the stored notes", () => {
   const { merged, conflicts } = mergeDemoNotes(base, base, base);
   assert.deepEqual(byId(merged), { a: "A", b: "B" });
   assert.deepEqual(conflicts, []);
+});
+
+// A tab writes the shared array only when it changed something itself (#349). Taking in
+// another tab's save and writing it back could undo that tab's next save: this tab can still
+// be reading the array from before it, and its write would put the older text back.
+
+test("a tab that changed nothing writes nothing, and takes in what is stored now", () => {
+  const base = [n("a", "A base A upd", { updatedAt: 2 }), n("b", "B")];
+  const mine = [n("b", "B"), n("a", "A base A upd", { updatedAt: 2 })];
+  const stored = [n("a", "A base A update", { updatedAt: 3 }), n("b", "B")];
+  const saved = demoSave(base, mine, stored);
+  assert.equal(saved.write, false);
+  assert.deepEqual(byId(saved.merged), { a: "A base A update", b: "B" });
+});
+
+test("a tab with a change of its own writes it, merged with what is stored", () => {
+  const base = [n("a", "A"), n("b", "B")];
+  const mine = [n("a", "A"), n("b", "B mine", { updatedAt: 2 })];
+  const stored = [n("a", "A theirs", { updatedAt: 3 }), n("b", "B")];
+  const saved = demoSave(base, mine, stored);
+  assert.equal(saved.write, true);
+  assert.deepEqual(byId(saved.merged), { a: "A theirs", b: "B mine" });
+  assert.deepEqual(saved.conflicts, []);
+});
+
+test("a deletion is a change of its own, and so is a new note", () => {
+  const base = [n("a", "A"), n("b", "B")];
+  const deleted = demoSave(base, [n("b", "B")], base);
+  assert.equal(deleted.write, true);
+  assert.deepEqual(byId(deleted.merged), { b: "B" });
+  const added = demoSave(base, [...base, n("c", "C")], base);
+  assert.equal(added.write, true);
+  assert.deepEqual(byId(added.merged), { a: "A", b: "B", c: "C" });
+});
+
+test("same notes in any order are the same list; any field that differs makes them differ", () => {
+  const list = [n("a", "A"), n("b", "B")];
+  assert.ok(sameDemoNotes(list, [n("b", "B"), n("a", "A")]));
+  assert.ok(sameDemoNotes([n("a", "A", { isNew: false })], [n("a", "A")]));
+  assert.ok(!sameDemoNotes(list, [n("a", "A")]));
+  assert.ok(!sameDemoNotes(list, [n("a", "A"), n("b", "B2")]));
+  assert.ok(!sameDemoNotes(list, [n("a", "A"), n("b", "B", { pinned: true })]));
+  assert.ok(!sameDemoNotes(list, [n("a", "A"), n("b", "B", { updatedAt: 2 })]));
+  assert.ok(!sameDemoNotes([n("a", "A", { isNew: true })], [n("a", "A")]));
+  assert.ok(!sameDemoNotes(list, [n("a", "A"), n("c", "B")]));
 });

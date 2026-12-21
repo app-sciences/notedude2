@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getStorage, connectStorageEmulator } from "firebase/storage";
+import { getStorage, connectStorageEmulator, getBlob, ref as storageRef } from "firebase/storage";
 import { authDomainFor } from "./authStrategy";
 import { resolveFirebase } from "./firebaseConfig";
 import { getAuth, GoogleAuthProvider, connectAuthEmulator, signInWithEmailAndPassword } from "firebase/auth";
@@ -77,6 +77,20 @@ if (useEmulator) {
         return { ok: false, code: (e as any)?.code ?? String(e) };
       }
     };
+    // Reads a Storage object the way the app does (getBlob, as the signed-in user), to check
+    // storage.rules: another account must be refused the owner's attachments (#346).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__testReadStorage = async (path: string) => {
+      try {
+        const blob = await getBlob(storageRef(storage, path));
+        return { ok: true, type: blob.type, size: blob.size };
+      } catch (e) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return { ok: false, code: (e as any)?.code ?? String(e) };
+      }
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__testUid = () => auth.currentUser?.uid ?? null;
     // Raw read/write at an arbitrary path beneath the signed-in user's document.
     // Unlike __testWriteNote this is not pinned to `notes`, so it can exercise the
     // rules for collections the browser is never supposed to reach — notably the
