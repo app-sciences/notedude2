@@ -110,3 +110,27 @@ test("firebase.json deploys the web app through the app target, and .firebaserc 
   const projects = JSON.parse(read(".firebaserc")).projects;
   assert.deepEqual(projects, { default: DEV_PROJECT, dev: DEV_PROJECT, production: PRODUCTION_PROJECT_ID });
 });
+
+// The Storage rules deploy names each project's bucket, so the Firebase CLI never looks the
+// default bucket up: that lookup needs Cloud Storage read access the keyless deploy account
+// doesn't have, and it then fails as "Firebase Storage has not been set up" (#348).
+test("Storage rules deploy to each project's named default bucket", () => {
+  const config = JSON.parse(read("firebase.json")) as { storage?: unknown };
+  assert.deepEqual(config.storage, [{ target: "main", rules: "storage.rules" }]);
+
+  const rc = JSON.parse(read(".firebaserc")) as {
+    projects: Record<string, string>;
+    targets?: Record<string, { storage?: Record<string, string[]> }>;
+  };
+  for (const alias of ["dev", "production"]) {
+    const project = rc.projects[alias];
+    assert.ok(project, `.firebaserc has no ${alias} project`);
+    assert.deepEqual(
+      rc.targets?.[project]?.storage?.main,
+      [`${project}.firebasestorage.app`],
+      `storage target main for ${project}`
+    );
+  }
+  assert.equal(rc.projects.dev, DEV_PROJECT);
+  assert.equal(rc.projects.production, PRODUCTION_PROJECT_ID);
+});
