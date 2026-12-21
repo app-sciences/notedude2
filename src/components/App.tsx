@@ -8,6 +8,7 @@ import {
   type Command, type KeyState, type Mode, type Overlay, type Prefix,
 } from "../lib/keymap";
 import { emptyHistory, step, visit, type NavHistory } from "../lib/navHistory";
+import { filterCommands, isCommandQuery, type MenuCommand } from "../lib/commands";
 import { subscribeToNotes, saveNote, deleteNote, setNotePinned, setNoteTagPinned, setNoteContent, accountHasNotes, createWelcomeNoteIfAbsent, WELCOME_NOTE_ID, type NoteData } from "../lib/notes";
 import { takePendingShare } from "../lib/share";
 import { isPremium } from "../lib/entitlement";
@@ -69,6 +70,7 @@ import {
   zIndices,
   type ShortcutSection,
   type TextEdit,
+  CommandMenu,
 } from "@notedude/ui";
 
 // Mode, overlays and shortcuts are decided in src/lib/keymap.ts; its Mode is this AppState.
@@ -262,6 +264,8 @@ const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ["⏎",       "apply search filter"],
     ["Esc",     "apply filter and exit search"],
     ["Esc Esc", "clear filter and return to where you were (⌘[ back to the found note)"],
+    ["/ /",     "command menu: type what you want to do (from an empty search)"],
+    ["⌘K",      "command menu from anywhere; saves an open edit (Ctrl+K on Windows, Linux)"],
   ]],
   ["formatting (while editing)", [
     ["⌥⌘1",     "title"],
@@ -389,6 +393,11 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   // (Esc Esc) returns here, instead of leaving you deep in the list on whatever the search
   // found (#318).
   const preSearchIdRef = useRef<string | null>(null);
+  // The highlighted row of the `/` command menu (#312), and a command's key presses waiting to
+  // be replayed once the app is back in Idle.
+  const [commandIndex, setCommandIndex] = useState(0);
+  const pendingReplayRef = useRef<MenuCommand["replay"] | null>(null);
+  useEffect(() => { setCommandIndex(0); }, [filterQuery]);
   const [tagDropdownDismissed, setTagDropdownDismissed] = useState(false);
   const [editorTagIndex, setEditorTagIndex] = useState(-1);
   const [editorTagDismissed, setEditorTagDismissed] = useState(false);
@@ -504,7 +513,10 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   // ⌘[ / ⌘] history of selected notes (src/lib/navHistory.ts).
   const navRef = useRef<NavHistory>(emptyHistory);
 
-  const activeQuery = appState === "search" ? filterQuery : activeFilter;
+  // A `/…` query lists commands (#312) and never filters notes: the list keeps its filter.
+  const commandMenuOpen = appState === "search" && isCommandQuery(filterQuery);
+  const menuItems: MenuCommand[] = commandMenuOpen ? filterCommands(filterQuery) : [];
+  const activeQuery = appState === "search" && !commandMenuOpen ? filterQuery : activeFilter;
 
   // All #tags mentioned anywhere in the active query
   const activeQueryTags = new Set(
@@ -1193,6 +1205,25 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
     if (selectedId && top && top.id !== selectedId) showNotice("filter cleared · 1 jumps to top");
   }, [notes, selectedId, showNotice]);
 
+  // Leave the `/` command menu for Idle, with the filter as it was, and run row `index` if
+  // there is one (-1 just closes the menu). A command replays its own shortcut (see the effect
+  // after the keyboard handler); an editor-only one opens the note and names its shortcut.
+  const runMenuCommand = useCallback((index: number) => {
+    const command = filterCommands(filterQuery)[index];
+    setFilterQuery(activeFilter);
+    setSelectedTagIndex(-1);
+    setAppState("idle");
+    if (!activeFilter.trim()) preSearchIdRef.current = null;
+    if (!command) return;
+    if (command.needsEditor) {
+      if (!selectedId) { showNotice(`select a note, then ${command.keys} while editing`); return; }
+      enterEditing(selectedId);
+      showNotice(`${command.label.toLowerCase()}: ${command.keys}`);
+      return;
+    }
+    pendingReplayRef.current = command.replay;
+  }, [filterQuery, activeFilter, selectedId, enterEditing, showNotice]);
+
   // An opened tab keeps reading its blob: URL (seeking in a recording does), so each one lives
   // until the account it was read for changes or the app closes, then is revoked.
   const openedAttachmentUrls = useRef<Set<string>>(new Set());
@@ -1845,6 +1876,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
         },
         editorHasHistory: editorHasHistoryRef.current,
         mac: isMacPlatform(navigator.platform ?? ""),
+        commandMenu: commandMenuOpen,
       };
       const cmd = resolveKey(keyState, {
         key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
@@ -1936,6 +1968,19 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           return;
         }
         case "help": e.preventDefault(); setShowHelp(true); return;
+        // ⌘K / Ctrl+K: save an open edit, then Search with the `/` typed (#312).
+        case "commandMenu":
+          e.preventDefault();
+          if (appState === "editing") saveEdits();
+          if (appState === "substitute") {
+            setActiveFilter(savedSearchRef.current.filter);
+            setSubstituteSource(null);
+          }
+          if (!activeFilter.trim()) preSearchIdRef.current = selectedId || null;
+          setSelectedTagIndex(-1);
+          setFilterQuery("/");
+          setAppState("search");
+          return;
 
         // --- Idle -----------------------------------------------------------------------
         case "copyNote": {
@@ -2151,6 +2196,12 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           setActiveFilter(filterQuery);
           setAppState("idle");
           return;
+        case "commandMove":
+          e.preventDefault();
+          setCommandIndex((prev) => Math.max(0, Math.min(prev + cmd.dir, menuItems.length - 1)));
+          return;
+        case "commandRun": e.preventDefault(); runMenuCommand(commandIndex); return;
+        case "commandCancel": e.preventDefault(); runMenuCommand(-1); return;
 
         // --- Tag substitution -----------------------------------------------------------
         case "cancelSubstitute": e.preventDefault(); cancelSubstitute(); return;
@@ -2171,7 +2222,22 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent, openSearch, clearFilter]);
+  }, [commandMenuOpen, commandIndex, menuItems, runMenuCommand, showAttachments, attachmentIndex, openAttachment, appState, selectedId, filterQuery, activeFilter, displayed, navigable, enterEditing, createNote, saveEdits, demo, notes, undo, redo, pushAction, applyTaskTag, removeNote, showNotice, exportNotes, importNotes, deleteCandidate, confirmDelete, writeNoteContent, openSearch, clearFilter]);
+
+  // A command from the `/` menu replays its own key presses once the app is back in Idle
+  // (#312). Declared after the keyboard handler so the handler that hears them is the one
+  // registered for Idle.
+  useEffect(() => {
+    const presses = pendingReplayRef.current;
+    if (!presses || appState !== "idle") return;
+    pendingReplayRef.current = null;
+    for (const p of presses) {
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        key: p.key, code: p.code, shiftKey: p.shiftKey, metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey,
+        bubbles: true, cancelable: true,
+      }));
+    }
+  }, [appState]);
 
   // Caps Lock is only readable off an event, so every key and click refreshes it (#232).
   const [capsLock, setCapsLock] = useState(false);
@@ -2331,6 +2397,7 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
           }}
           active={appState === "search" || appState === "substitute"}
           onActivate={openSearch}
+          placeholder="search notes · / for commands"
           inputRef={searchRef}
           substitute={
             appState === "substitute" && substituteSource
@@ -2343,6 +2410,9 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
             the column, where opening it shoved the panes below down 48px and closing it
             yanked them back (#124). */}
         <div style={{ position: "relative", zIndex: zIndices.dropdown }}>
+          {commandMenuOpen && (
+            <CommandMenu items={menuItems} selectedIndex={commandIndex} onSelect={runMenuCommand} />
+          )}
           {showTagDropdown && (
             <TagDropdown
               variant="search"

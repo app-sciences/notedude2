@@ -35,6 +35,7 @@ const ACCEPTED: Record<string, Accepted> = {
   // is what the user wants there.
   "mac:Cmd+[": { reason: "App note history (#321) replaces leaving the page while the app has focus" },
   "mac:Cmd+]": { reason: "App note history (#321) replaces leaving the page while the app has focus" },
+  "win/linux:Ctrl+K": { reason: "Command menu (#312), as ⌘K on Mac; Chrome's search-from-anywhere stays in the address bar and its menu" },
   "win/linux:Alt+ArrowLeft": { reason: "App note history back on Windows/Linux (#328), as ⌘[ on Mac; Chrome's Back would leave the app" },
   "win/linux:Alt+ArrowRight": { reason: "App note history forward on Windows/Linux (#328), as ⌘] on Mac; Chrome's Forward would leave the app" },
 
@@ -78,6 +79,7 @@ const base: KeyState = {
   editorDropdown: { open: false, highlighted: false },
   editorHasHistory: false,
   mac: true,
+  commandMenu: false,
 };
 
 /** Every state a key can meet with no overlay open. */

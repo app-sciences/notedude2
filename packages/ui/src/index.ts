@@ -63,6 +63,7 @@ export {
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { Rule, PaneDivider, type RuleProps, type PaneDividerProps } from "./Rule";
 export { SearchBar, type SearchBarProps } from "./SearchBar";
+export { CommandMenu, type CommandMenuProps, type CommandMenuItem } from "./CommandMenu";
 export {
   TagDropdown,
   type TagDropdownProps,

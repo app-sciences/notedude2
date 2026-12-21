@@ -229,6 +229,9 @@ ES → 15 min without input  → IS    (edits saved — inactivity timeout, #160
 SS → 'Enter'                → IS    (message filter applied with current query)
 SS → 'Esc'                  → IS    (filter applied, return to idle)
 SS → 'Esc Esc'              → IS    (message filter cleared)
+IS/ES/SS/SS-sub → '⌘K'      → SS    (command menu: open edit saved, `/` typed, #312)
+SS → 'Enter' on a command   → IS    (command menu: the command then runs as its shortcut would)
+SS → 'Esc' in command menu  → IS    (menu closed, filter as before)
 
 SS → 'Shift+Backspace'      → SS-sub (tag highlighted: open substitution prompt)
 SS-sub → 'Enter'            → IS    (substitution applied to every note carrying the tag)
@@ -272,6 +275,7 @@ SS-sub → 'Esc'              → SS    (cancelled; previous query and filter re
 | `1` … `9`        | IS         | Select the 1st … 8th note in the list; `9` selects the last |
 | `⌘[` / `⌘]`      | IS/ES/SS/SS-sub | Back / forward through the notes selected before. Always lands on the target in Idle; an open edit is saved first (#327, #328). See **Navigation history** |
 | `Alt+←` / `Alt+→` | IS/ES/SS/SS-sub | Windows and Linux only: the same as `⌘[` / `⌘]` (#328) |
+| `⌘K` (`Ctrl+K` on Windows, Linux) | IS/ES/SS/SS-sub | Command menu: saves an open edit, opens Search with `/` typed. See **Command Menu** (#312) |
 | `Esc`            | ES         | Save edits, return to idle                  |
 | `Cmd/Ctrl+Enter` | ES         | Save edits, return to idle                  |
 | `Alt+Cmd/Ctrl+1` | ES         | Title — toggle `# ` on the lines the selection touches |
@@ -359,6 +363,31 @@ From Idle State, pressing `t` arms a tag-shortcut prefix. A second key within 15
 - Chords with `⌘`, `Ctrl` or `Alt` held (`⌘C`, `⌘/`, `⌘[`) are not part of a chord and keep their own meaning
 - A chord lapses after 1500ms, and is cancelled when a command leaves Idle State
 - Shortcuts only fire from Idle State
+
+## Command Menu (#312)
+
+There is no separate palette overlay. The search prompt is the one place to type, the way a
+command-line prompt works: plain text searches notes, and a query that **starts with `/`**
+lists commands instead. Typing narrows the list by intent words ("bullet", "archive", "new",
+"dark"), and every row shows the command's own shortcut, so using the menu teaches the keys.
+
+- **Opening it.** From an empty search, type `/` (so `//` from Idle). From any mode, `⌘K`
+  (Mac) / `Ctrl+K` (Windows, Linux) saves an open edit, opens Search and types the `/`. With a
+  filter already applied, `/` opens Search on that query, so `//` appends to it; `⌘K` always
+  works.
+- **While it shows**, the note list keeps the filter it had: the `/…` query never filters
+  notes. `↓` / `↑` move the highlight (the first row starts highlighted), `Enter` runs the
+  highlighted command, `Esc` closes the menu and leaves Search with the filter as it was
+  before. A click runs a row.
+- **Running a command** leaves Search for Idle and then performs it exactly as its shortcut
+  would, so a command and its key can never drift apart.
+- **Editor-only commands** (headings, lists, checklist marks, attach a file) need the editor:
+  running one opens the selected note for editing and the mode line names the shortcut to
+  press. In the editor itself `/` types a slash; `Esc` (which saves), then `//`, or `⌘K`.
+- No match: the menu says `no matching command`, and `Enter` just closes it.
+- Searching for text that begins with `/` (a path like `/etc`): start the query with a space.
+- Commands live in `src/lib/commands.ts`; its tests check that every command's chord resolves
+  to the command it names.
 
 ## Navigation history (#321)
 

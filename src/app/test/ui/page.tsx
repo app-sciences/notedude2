@@ -29,6 +29,7 @@ import {
   Rule,
   SearchBar,
   TagDropdown,
+  CommandMenu,
   TaskMoveDialog,
   DeleteConfirmDialog,
   ThemeProvider,
@@ -192,6 +193,20 @@ export default function UiGalleryPage() {
               recentCount={0}
               header="replace with"
               onSelect={(tag) => setLastEvent(`substitute-target:${tag}`)}
+            />
+          </div>
+        </Section>
+
+        <Section name="command-menu" title="CommandMenu — / commands">
+          <div style={{ position: "relative", height: 120 }}>
+            <CommandMenu
+              items={[
+                { id: "compose", label: "New note", keys: "c" },
+                { id: "archive", label: "Archive note", keys: "Shift+Y" },
+                { id: "bulletList", label: "Bulleted list", keys: "⇧⌘7" },
+              ]}
+              selectedIndex={0}
+              onSelect={(i) => setLastEvent(`command:${i}`)}
             />
           </div>
         </Section>

@@ -48,6 +48,8 @@ export interface KeyState {
   editorHasHistory: boolean;
   /** Running on a Mac (or iPad). Picks the platform's history keys (#328). */
   mac: boolean;
+  /** Search shows the command menu: the query starts with `/` (#312). */
+  commandMenu: boolean;
 }
 
 /** Whether a `navigator.platform` string is a Mac or an iPad (which uses Mac keyboard conventions). */
@@ -83,6 +85,7 @@ export type Command =
   // Any mode
   | { type: "history"; dir: -1 | 1 }
   | { type: "help" }
+  | { type: "commandMenu" }
   // Idle
   | { type: "copyNote" }
   | { type: "selectAllNote" }
@@ -134,6 +137,9 @@ export type Command =
   | { type: "openSubstitute" }
   | { type: "applyFilter" }
   | { type: "keepFilter" }
+  | { type: "commandMove"; dir: -1 | 1 }
+  | { type: "commandRun" }
+  | { type: "commandCancel" }
   // Substitution
   | { type: "cancelSubstitute" }
   | { type: "substituteTagMove"; dir: -1 | 1 }
@@ -194,6 +200,11 @@ export function resolveKey(s: KeyState, e: KeyLike): Command | null {
   // a Mac, where they move by word in text. Ctrl+Alt+arrows are GNOME's workspace switch.
   if (!s.mac && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     return { type: "history", dir: e.key === "ArrowLeft" ? -1 : 1 };
+  }
+  // ⌘K (Mac) / Ctrl+K (Windows, Linux) opens the command menu from any mode (#312). Not
+  // Ctrl+K on a Mac, where text fields use it to delete to the end of the line.
+  if (e.code === "KeyK" && !e.altKey && !e.shiftKey && (s.mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) {
+    return { type: "commandMenu" };
   }
   // ⌘/ or Ctrl+/ shows the shortcuts from any mode. A chord, so a plain `/` still types.
   if (primary(e) && !e.altKey && e.key === "/") return { type: "help" };
@@ -322,6 +333,14 @@ function resolveEditing(s: KeyState, e: KeyLike): Command | null {
 }
 
 function resolveSearch(s: KeyState, e: KeyLike): Command | null {
+  // The command menu owns the arrows, Enter and Esc; every other key types into the query.
+  if (s.commandMenu) {
+    if (plainArrow(e, "ArrowDown")) return { type: "commandMove", dir: 1 };
+    if (plainArrow(e, "ArrowUp")) return { type: "commandMove", dir: -1 };
+    if (e.key === "Enter") return { type: "commandRun" };
+    if (e.key === "Escape") return { type: "commandCancel" };
+    return null;
+  }
   if (s.searchDropdown.open) {
     // A chord, not a letter: the search input has focus, so anything typeable is query text.
     if (e.key === "Backspace" && e.shiftKey && s.searchDropdown.highlighted) return { type: "openSubstitute" };
@@ -364,7 +383,11 @@ export function nextMode(
     case "history":
       return "idle";
     case "search":
+    case "commandMenu":
       return "search";
+    case "commandRun":
+    case "commandCancel":
+      return "idle";
     case "exitEditing":
     case "applyFilter":
     case "keepFilter":
