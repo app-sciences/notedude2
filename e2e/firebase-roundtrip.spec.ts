@@ -127,7 +127,7 @@ test("welcome note is not re-created on subsequent login", async ({ page, baseUR
 /** Every note document in the emulator, read with the emulator's admin bypass. */
 async function countNoteDocs(): Promise<number> {
   const res = await fetch(
-    "http://127.0.0.1:8080/v1/projects/notedude2/databases/(default)/documents:runQuery",
+    "http://127.0.0.1:8080/v1/projects/notedude-mcp/databases/(default)/documents:runQuery",
     {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
@@ -768,7 +768,7 @@ test("archiving in search never flickers the note's position (#192)", async ({ p
 // SDK — no stubbing.
 test.describe("Save reliability (#76, #198)", () => {
   const FIRESTORE_EMULATOR = "http://127.0.0.1:8080";
-  const PROJECT = "notedude2";
+  const PROJECT = "notedude-mcp";
   const realRules = () => readFileSync(join(__dirname, "..", "firestore.rules"), "utf8");
   const DENY_WRITES = `rules_version = '2';
 service cloud.firestore {

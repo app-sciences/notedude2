@@ -86,24 +86,72 @@ When `FIREBASE_ROUNDTRIP=true`:
 
 ## Deployment
 
+CI deploys; nobody needs a key. A merge to `main` runs the tests and deploys to DEV. Each pull
+request gets a 14-day preview channel on DEV, linked in a PR comment. See `spec.md` (CI,
+Releases to production, Environments) and #338.
+
+**Releasing to PROD** works like notedude_mcp's: nothing reaches users until you release.
+
+1. Check the change on DEV.
+2. Actions → **Release to production** → Run workflow, on `main` (or `gh workflow run release.yml`).
+   It releases the head of `main`, and only if DEV deployed that exact commit successfully.
+3. Approve the waiting `production` deploy. When it is live, the release is tagged
+   `vYYYY.MM.DD` (`.2`, `.3`, … for more that day), with a GitHub Release listing its changes.
+
+To roll back, run the same workflow with `redeploy` set to an earlier tag, such as
+`gh workflow run release.yml -f redeploy=v2026.12.20`. When an MCP change needs new Firestore or
+Storage rules, release the web app first: it owns the rules.
+
+| Environment | Firebase project | Web app | MCP service |
+|---|---|---|---|
+| DEV | `client-david-website-agent` | its own Hosting site, `https://<site>.web.app` | the default site, `https://client-david-website-agent.web.app` |
+| PROD | `notedude-mcp` | its own Hosting site, served as `https://app.notedude.app` | the default site, served as `https://mcp.notedude.app` |
+
+Each project has its own Auth, Firestore and Storage, shared by the web app and the
+[MCP service](https://github.com/app-sciences/notedude_mcp) in that project. The web app owns
+the Firestore and Storage rules; the MCP service ships none. The old `notedude2` project is no
+longer deployed to.
+
+By hand, signed in to the Firebase CLI as an owner (map the `app` target to the web app's site
+once per checkout: `firebase target:apply hosting app <site> -P dev`):
+
 ```bash
-npm run deploy           # build + deploy to production
-npm run deploy:staging   # build + deploy to staging channel (30-day URL)
+npm run deploy:dev       # build for DEV, deploy hosting, rules and indexes to DEV
+npm run deploy           # build for production, deploy hosting to PROD
 ```
 
-- **Production**: https://notedude2.web.app
-- **Staging**: `https://notedude2--staging-<hash>.web.app` (printed after deploy)
+### One-time setup
 
-## Current state of Firebase projects
+Per project, as its owner (the MCP repository's README covers its own side):
 
-| Project | Role |
-|---------|------|
-| `notedude2` | Production. Hosts this web app (`notedude2.web.app`, also served as `app.notedude.app`) and holds all user data: Auth, Firestore and Storage (`notedude2.firebasestorage.app`). |
-| `client-david-website-agent` | Hosts the [NoteDude MCP service](https://github.com/app-sciences/notedude_mcp) (Cloud Functions, Hosting, secrets). It serves `notedude2`'s users, notes and attachments rather than keeping its own. |
+1. **Firebase:** a Web app (Project settings, Your apps), Authentication with Google sign-in,
+   Firestore, Storage (needs the Blaze plan), and a second Hosting site for the web app
+   (`firebase hosting:sites:create <site> --project <project>`). PROD's web app values are
+   built into `src/lib/firebaseConfig.ts`. Storage rules deploy to the storage target `main`,
+   which `.firebaserc` maps to each project's `<project>.firebasestorage.app`, so a new project
+   needs its own entry there (#348).
+2. **Keyless deploys:** in Cloud Shell, run notedude_mcp's
+   `ops/setup-gcp-deploy.sh <project> <dev|production> notedude_mcp notedude2`. It creates the
+   deploy-only account `github-deploy@<project>` and lets only these repositories, in that GitHub
+   environment and on `main`, use it.
+3. **GitHub environments** (Settings, Environments) with these variables:
 
-There is no separate dev or staging Firebase project. Staging is a preview channel on `notedude2`
-(`npm run deploy:staging`), and local development uses the Firebase emulators
-(`NEXT_PUBLIC_USE_FIREBASE_EMULATOR=true`).
+   | Variable | `dev` (branch `main` only) | `preview` (any branch) | `production` (branch `main`, you as reviewer) |
+   |---|---|---|---|
+   | `FIREBASE_PROJECT_ID` | `client-david-website-agent` | `client-david-website-agent` | `notedude-mcp` |
+   | `FIREBASE_HOSTING_SITE` | the web app's DEV site | same as `dev` | the web app's PROD site |
+   | `GCP_WIF_PROVIDER` | printed by the setup script | same as `dev` | printed by the setup script |
+   | `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, `FIREBASE_MESSAGING_SENDER_ID` | DEV's web app config | same as `dev` | not used (built in) |
+   | `FIREBASE_STORAGE_BUCKET` | optional, default `<project>.firebasestorage.app` | same as `dev` | not used |
+   | `SAME_ORIGIN_AUTH_HOSTS` | optional (#260) | not used | not used |
+
+4. **Sign-in:** add the web app's hosts (`<site>.web.app`, and `app.notedude.app` in PROD) to
+   Authentication, Authorized domains, and `https://app.notedude.app/__/auth/handler` as an
+   authorized redirect URI on PROD's web OAuth client (#260).
+5. **Custom domain:** connect `app.notedude.app` to PROD's web app site (Hosting, Add custom
+   domain) and update the DNS records it shows.
+6. After the first green keyless deploy, delete the `FIREBASE_SERVICE_ACCOUNT_NOTEDUDE2` and
+   `FIREBASE_SERVICE_ACCOUNT_STAGING` secrets and disable those keys in the Cloud console.
 
 ## Keyboard Shortcuts
 

@@ -4,56 +4,12 @@ The repo side of environments, Sentry and monitoring is code. These steps create
 projects, secrets and alert channels, so they are done by hand by the project owner. Never commit
 a key or token; every secret below goes into GitHub repository secrets.
 
-## 0. Unblock production deploys (do first)
+## 0-2. Projects, keyless deploys and the production approval gate (#171, #338)
 
-Deploys to `notedude2` have failed since Oct 22; the live site is the Oct 12 build.
-
-- [ ] Google Cloud console, project `notedude2`, IAM: find the service account whose key is in
-      the repo secret `FIREBASE_SERVICE_ACCOUNT_NOTEDUDE2` (one deploy account belongs to the
-      `notedude-mcp` project; that works if it is granted roles on `notedude2`).
-- [ ] Grant it **Firebase Hosting Admin** and **Service Usage Consumer** on `notedude2`.
-- [ ] Re-run the last failed "CI" workflow on `main` and confirm the deploy step passes.
-
-## 1. Staging project (#171)
-
-Blocked in part by billing: since late 2024 a new Firebase project needs the **Blaze** plan to
-create its default Cloud Storage bucket, and attachments (#259) need Storage. Without Blaze,
-staging can run Auth, Firestore and Hosting but attachment uploads will fail there. This is the
-same Blaze upgrade as notedude_mcp#9.
-
-- [ ] Firebase console, Add project, id **`notedude2-staging`** (if you choose another id,
-      change `staging` in `.firebaserc`). Analytics off.
-- [ ] Build, Authentication, Get started, enable **Google**. Support email: yours.
-- [ ] Authentication, Settings, Authorized domains: keep `localhost`, add
-      `notedude2-staging.web.app` (and a custom domain if you add one).
-- [ ] Firestore Database, Create, production mode, same region as `notedude2`.
-- [ ] Storage, Get started (needs Blaze).
-- [ ] Project settings, General, Your apps, Add app, Web, nickname `notedude staging`. Copy
-      `apiKey`, `appId`, `messagingSenderId` from the config shown.
-- [ ] Google Cloud console for `notedude2-staging`, IAM, Service accounts, create
-      `github-deploy` with roles **Firebase Hosting Admin**, **Firebase Rules Admin**,
-      **Service Usage Consumer**. Keys, Add key, JSON.
-- [ ] GitHub, repo Settings, Secrets and variables, Actions:
-  - Secret `FIREBASE_SERVICE_ACCOUNT_STAGING` = the whole JSON key file. Then delete the file.
-  - Variable `STAGING_FIREBASE_PROJECT_ID` = `notedude2-staging` (setting this turns the staging
-    deploy on).
-  - Variable `STAGING_FIREBASE_API_KEY`, `STAGING_FIREBASE_APP_ID`,
-    `STAGING_FIREBASE_MESSAGING_SENDER_ID` = the values copied above.
-  - Optional: `STAGING_SAME_ORIGIN_AUTH_HOSTS` = `notedude2-staging.web.app`, only after
-    `https://notedude2-staging.web.app/__/auth/handler` is added as an authorized redirect URI
-    on the staging OAuth client (Google Cloud console, APIs & Services, Credentials, the
-    "Web client (auto created by Google Service)"). This is what lets the iOS home-screen
-    sign-in (#260) work on staging.
-
-## 2. Production approval gate (#171)
-
-- [ ] GitHub, repo Settings, Environments, `production` (created by the first run of the new
-      workflow, or create it): Required reviewers = you; tick **Prevent self-review** only if a
-      second person can approve; Deployment branches = `main` only.
-- [ ] Optionally do the same for `staging` with no reviewers and branch `main` only.
-
-From then on a merge to `main` deploys to staging, waits for your approval on the run page, then
-deploys the same commit to production.
+Superseded by #338: DEV is `client-david-website-agent` and PROD is `notedude-mcp`, each hosting
+the web app and the MCP service, and CI deploys to both without a stored key. Follow
+"Deployment, One-time setup" in the README. The `notedude2` and `notedude2-staging` projects
+and the `FIREBASE_SERVICE_ACCOUNT_*` secrets are no longer used.
 
 ## 3. Sentry (#222)
 
@@ -78,7 +34,7 @@ deploys the same commit to production.
       maps uploaded. Trigger an error in production and confirm in Sentry: release = commit SHA,
       environment `production`, readable stack, no user or note data, no IP address or
       location, and a page URL with no query string (open it from a URL like `/?q=test`).
-- [ ] Sentry, Alerts: keep "new issue, email"; add a filter `environment:production` so staging
+- [ ] Sentry, Alerts: keep "new issue, email"; add a filter `environment:production` so DEV
       errors don't email.
 
 ## 4. Uptime and alerts (#225)
@@ -87,10 +43,10 @@ Run from any machine with gcloud signed in as an owner of the project:
 
 ```bash
 gcloud components install beta
-ops/monitoring/setup.sh --project notedude2 --host app.notedude.app --email <your email> --dry-run
-ops/monitoring/setup.sh --project notedude2 --host app.notedude.app --email <your email>
-# later, for staging:
-ops/monitoring/setup.sh --project notedude2-staging --env staging --host notedude2-staging.web.app --email <your email>
+ops/monitoring/setup.sh --project notedude-mcp --host app.notedude.app --email <your email> --dry-run
+ops/monitoring/setup.sh --project notedude-mcp --host app.notedude.app --email <your email>
+# later, for DEV:
+ops/monitoring/setup.sh --project client-david-website-agent --env staging --host <dev site>.web.app --email <your email>
 ```
 
 - [ ] Click the verification link Google emails for the alert channel.
@@ -103,12 +59,12 @@ step waits on the same Blaze upgrade.
 
 ## 5. Security settings from the review (#14)
 
-- [ ] Google Cloud console, `notedude2`, APIs & Services, Credentials, the Browser key: Application
-      restrictions = HTTP referrers `https://app.notedude.app/*`, `https://notedude2.web.app/*`,
-      `https://notedude2.firebaseapp.com/*`; API restrictions = Identity Toolkit API, Token
+- [ ] Google Cloud console, `notedude-mcp`, APIs & Services, Credentials, the Browser key: Application
+      restrictions = HTTP referrers `https://app.notedude.app/*`, `https://<web app site>.web.app/*`,
+      `https://notedude-mcp.firebaseapp.com/*`; API restrictions = Identity Toolkit API, Token
       Service API, Cloud Firestore API, Cloud Storage for Firebase API, Firebase Installations API.
-- [ ] Firebase console, `notedude2`, Authentication, Authorized domains: remove `localhost` and
-      `127.0.0.1` once staging exists.
+- [ ] Firebase console, `notedude-mcp`, Authentication, Authorized domains: remove `localhost` and
+      `127.0.0.1` (DEV keeps them).
 - [ ] Firebase console, App Check: register the web app with reCAPTCHA Enterprise (code change
       to follow, then enforce after a week of metrics).
 - [ ] Rotate any Admin SDK JSON key that has lived on a laptop (MCP setup).

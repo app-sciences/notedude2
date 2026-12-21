@@ -24,11 +24,11 @@ async function waitForEmulators(retries = 90, delayMs = 1000) {
 
 export async function clearEmulatorData() {
   await fetch(
-    "http://127.0.0.1:8080/emulator/v1/projects/notedude2/databases/(default)/documents",
+    "http://127.0.0.1:8080/emulator/v1/projects/notedude-mcp/databases/(default)/documents",
     { method: "DELETE" }
   );
   await fetch(
-    "http://127.0.0.1:9099/emulator/v1/projects/notedude2/accounts",
+    "http://127.0.0.1:9099/emulator/v1/projects/notedude-mcp/accounts",
     { method: "DELETE" }
   );
 }
@@ -36,7 +36,7 @@ export async function clearEmulatorData() {
 export default async function globalSetup() {
   emulatorProcess = spawn(
     "firebase",
-    ["emulators:start", "--only", "auth,firestore", "--project", "notedude2"],
+    ["emulators:start", "--only", "auth,firestore", "--project", "notedude-mcp"],
     { stdio: "pipe", detached: false }
   );
 

@@ -40,7 +40,7 @@ if (!uid) {
   process.exit(2);
 }
 
-admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: "notedude2" });
+admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: "notedude-mcp" });
 
 const report = await runSync(
   new GoogleKeepClient({ keyFile: config.keyFile, subject: config.subject }),

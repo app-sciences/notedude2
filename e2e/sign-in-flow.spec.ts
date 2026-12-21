@@ -93,8 +93,8 @@ async function signInBranch(browser: Browser, userAgent: string, client: Client)
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        projectId: "notedude2",
-        authorizedDomains: ["localhost", "127.0.0.1", "notedude2.web.app"],
+        projectId: "notedude-mcp",
+        authorizedDomains: ["localhost", "127.0.0.1", "app.notedude.app"],
       }),
     })
   );

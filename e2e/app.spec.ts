@@ -1402,7 +1402,7 @@ test.describe("Help Overlay", () => {
     await page.keyboard.press("Enter");
     const guide = await popup;
     await expect(guide.getByRole("heading", { name: "Connect notedude to an AI assistant" })).toBeVisible();
-    await expect(guide.locator("main")).toContainText("https://notedude2-mcp.web.app/mcp");
+    await expect(guide.locator("main")).toContainText("https://notedude-mcp.web.app/mcp");
     await expect(overlay).toBeVisible();
   });
 
