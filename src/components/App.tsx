@@ -1580,7 +1580,13 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const [demoConflictPending, setDemoConflictPending] = useState(false);
   const adoptMerged = useCallback((mine: Note[], merged: Note[], conflicts: DemoConflict[]) => {
     if (conflicts.length) setDemoConflictPending(true);
-    if (!sameDemoList(mine, merged)) setNotes(merged);
+    if (sameDemoList(mine, merged)) return;
+    // The merge base has already moved to `merged`'s side, so the notes must move with it now,
+    // not on the next render: another tab's write can arrive before then, and a handler reading
+    // the old notes against the new base would take this tab's untouched copy for an edit and
+    // keep a duplicate (#353).
+    notesRef.current = merged;
+    setNotes(merged);
   }, []);
   useEffect(() => {
     if (!demoConflictPending || appState === "editing") return;
@@ -1590,10 +1596,20 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
   useEffect(() => {
     if (!demo) return;
-    const { merged, conflicts } = mergeDemoNotes(demoBaseRef.current ?? [], notes, loadDemoNotes());
-    saveDemoNotes(merged);
+    // notesRef, not this render's `notes`: a storage event handled between this render and its
+    // effect has already moved the base and the notes forward, and merging the older `notes`
+    // against that newer base would write this tab's stale copy back over the other tab's
+    // edit (#353).
+    const mine = notesRef.current;
+    const stored = loadDemoNotes();
+    const { merged, conflicts } = mergeDemoNotes(demoBaseRef.current ?? [], mine, stored);
+    // Write only when this tab changed something. A tab that merely took in another tab's
+    // edit used to write it straight back, and because each tab reads its own cached copy of
+    // localStorage, that echo could carry an older version that landed after the other
+    // tab's newer write and showed up there as a conflicting copy (#353).
+    if (!sameDemoList(merged, stored)) saveDemoNotes(merged);
     demoBaseRef.current = merged;
-    adoptMerged(notes, merged, conflicts);
+    adoptMerged(mine, merged, conflicts);
   }, [demo, notes, adoptMerged]);
 
   useEffect(() => {
