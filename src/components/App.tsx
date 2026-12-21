@@ -25,7 +25,7 @@ import {
 } from "../lib/tags";
 import { backupFilename, buildBackup, importSummary, parseBackup, planImport, serializeBackup } from "../lib/backup";
 import { MAX_NOTE_LENGTH, NoteJournal, SaveTracker, type KV, type SaveStatus } from "../lib/saveSync";
-import { mergeDemoNotes, type DemoConflict } from "../lib/demoMerge";
+import { demoSave, mergeDemoNotes, sameDemoNotes, type DemoConflict } from "../lib/demoMerge";
 import {
   clearHeading,
   colors,
@@ -353,14 +353,6 @@ function loadHistory(key: string | null): { undo: NoteAction[]; redo: NoteAction
     } catch { /* unreadable: start empty */ }
   }
   return { undo: [], redo: [] };
-}
-
-/** Same notes with the same fields, in any order — whether a merge changed anything. */
-function sameDemoList(a: Note[], b: Note[]) {
-  if (a.length !== b.length) return false;
-  const key = (n: Note) => JSON.stringify([n.id, n.content, n.pinned, n.tagPinned, n.createdAt, n.updatedAt, !!n.isNew]);
-  const keys = new Set(a.map(key));
-  return b.every((n) => keys.has(key(n)));
 }
 
 /** Commands the surrounding page can trigger without a keyboard (the account header). */
@@ -1596,7 +1588,11 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
   const [demoConflictPending, setDemoConflictPending] = useState(false);
   const adoptMerged = useCallback((mine: Note[], merged: Note[], conflicts: DemoConflict[]) => {
     if (conflicts.length) setDemoConflictPending(true);
-    if (!sameDemoList(mine, merged)) setNotes(merged);
+    if (sameDemoNotes(mine, merged)) return;
+    // Taken in now, not at the next render: another tab's next save can arrive before that,
+    // and merged against the list on screen it would look like a conflict (#349).
+    notesRef.current = merged;
+    setNotes(merged);
   }, []);
   useEffect(() => {
     if (!demoConflictPending || appState === "editing") return;
@@ -1606,10 +1602,15 @@ export default function App({ uid, onLogout, demo, commandsRef }: {
 
   useEffect(() => {
     if (!demo) return;
-    const { merged, conflicts } = mergeDemoNotes(demoBaseRef.current ?? [], notes, loadDemoNotes());
-    saveDemoNotes(merged);
+    // The latest list, not this render's: a save taken in from another tab between this
+    // render and this effect is already in it, and must not be written back as older text.
+    const mine = notesRef.current;
+    const { merged, conflicts, write } = demoSave(demoBaseRef.current ?? [], mine, loadDemoNotes());
+    // Only this tab's own changes are written. Writing back a save it merely took in could
+    // undo the other tab's next one, which this tab may not have read yet (#349).
+    if (write) saveDemoNotes(merged);
     demoBaseRef.current = merged;
-    adoptMerged(notes, merged, conflicts);
+    adoptMerged(mine, merged, conflicts);
   }, [demo, notes, adoptMerged]);
 
   useEffect(() => {
