@@ -1,0 +1,7 @@
+Contact: mailto:security@notedude.app
+Contact: https://github.com/app-sciences/notedude2/security/advisories/new
+Expires: 2027-12-01T00:00:00Z
+Policy: https://notedude.app/security
+Preferred-Languages: en
+Canonical: https://notedude.app/.well-known/security.txt
+Canonical: https://app.notedude.app/.well-known/security.txt
