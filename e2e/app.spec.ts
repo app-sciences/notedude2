@@ -913,6 +913,7 @@ test.describe("Tag Search Keyboard Shortcuts", () => {
       ["b", "From the inbox #tasks-inbox"],
       ["b", "For the near term #tasks-nearterm"],
       ["b", "For the long term #tasks-longterm"],
+      ["b", "Spelled with a hyphen #tasks-acme #tasks-near-term"],
       ["t", "Due today #tasks-today"],
       ["d", "All finished #tasks-done"],
     ];
