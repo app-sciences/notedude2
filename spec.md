@@ -661,6 +661,7 @@ When `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` are set, the build u
 - `dataCollection` is set explicitly (SDK v11 removed `sendDefaultPii` and collects more by default): user info, cookies, HTTP headers, HTTP bodies and URL query params are all off. With user info off, Sentry is told never to infer the visitor's IP address (`sdk.settings.infer_ip: "never"`), and sessions carry no IP. The options are typed against the SDK's `BrowserOptions`, so an option the SDK drops fails the build instead of being ignored (#332).
 - `beforeSend` removes `user` and every field of `request` except its URL, and cuts the query string and fragment off that URL. `dataCollection` does not cover the page URL of a browser event, and `/share` carries shared note text in its query string (#332).
 - `beforeBreadcrumb` drops DOM (`ui.click`, `ui.input`) and `console` breadcrumbs, which can hold note text. Navigation and network breadcrumbs are kept, with the query string and fragment cut off their `url`, `from` and `to` (this also drops Storage download tokens).
+- The SDK's default `CultureContext` integration is left out, so events carry no time zone, locale or calendar (`contexts.culture`); `beforeSend` removes that context too, should anything add it. They hint at where the visitor is and rarely help fix a bug (#360).
 - Session Replay and performance tracing are not enabled.
 - Exception messages and stack traces are sent as thrown; code must not put note text in an error message.
 
@@ -674,7 +675,7 @@ These live in Sentry, not the repo; `docs/ops/console-setup-checklist.md` sectio
 
 - Without a DSN: the main suite asserts the app never contacts Sentry, even on an uncaught error (`e2e/monitoring.spec.ts`).
 - Options and scrubbing rules are unit-tested (`src/lib/monitoring.test.ts`).
-- With a DSN: `SENTRY_ON=true npx playwright test` builds the export with a fake EU DSN, intercepts every envelope (nothing reaches Sentry), and asserts that an uncaught error is reported with `infer_ip: "never"`, no user, headers or cookies, no `{{auto}}` IP placeholder, a page URL and breadcrumb URLs without query strings, and no note text or `/share` payload anywhere (`e2e/sentry-on.spec.ts`, CI job `sentry-on`).
+- With a DSN: `SENTRY_ON=true npx playwright test` builds the export with a fake EU DSN, intercepts every envelope (nothing reaches Sentry), and asserts that an uncaught error is reported with `infer_ip: "never"`, no user, headers or cookies, no `{{auto}}` IP placeholder, no time zone or locale (the browser runs with an unusual one of each), a page URL and breadcrumb URLs without query strings, and no note text or `/share` payload anywhere (`e2e/sentry-on.spec.ts`, CI job `sentry-on`).
 
 ## Uptime and Backend Monitoring (#225)
 

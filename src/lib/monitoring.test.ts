@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sentryOptions, scrubEvent, scrubBreadcrumb, stripQuery } from "./monitoring.ts";
+import { sentryOptions, scrubEvent, scrubBreadcrumb, stripQuery, withoutCultureContext } from "./monitoring.ts";
 
 /**
  * Sentry is opt-in and must never carry note content (#206). Everything that decides
@@ -41,6 +41,16 @@ test("with a DSN, dataCollection turns off user info, cookies, headers, bodies a
   assert.equal(dc.queues, false);
 });
 
+// The SDK's default CultureContext integration attaches the visitor's time zone and locale to
+// every event. They hint at where someone is and don't help fix bugs (#360).
+test("with a DSN, the CultureContext integration (time zone, locale) is left out", () => {
+  const o = sentryOptions({ dsn: "https://k@o1.ingest.de.sentry.io/1" });
+  assert.ok(o);
+  assert.equal(o.integrations, withoutCultureContext);
+  const defaults = [{ name: "GlobalHandlers" }, { name: "CultureContext" }, { name: "Breadcrumbs" }];
+  assert.deepEqual(withoutCultureContext(defaults).map((i) => i.name), ["GlobalHandlers", "Breadcrumbs"]);
+});
+
 test("environment defaults to 'development' and release to undefined", () => {
   const o = sentryOptions({ dsn: "https://k@o1.ingest.sentry.io/1" });
   assert.ok(o);
@@ -77,6 +87,16 @@ test("scrubEvent cuts the query string and fragment off the page URL — /share 
     request: { url: "https://app.notedude.app/share?title=Groceries&text=buy%20milk#top" },
   });
   assert.deepEqual(out.request, { url: "https://app.notedude.app/share" });
+});
+
+test("scrubEvent removes the culture context (time zone, locale) and keeps the others", () => {
+  const out = scrubEvent({
+    contexts: {
+      culture: { locale: "en-US", timezone: "America/Chicago", calendar: "gregory" },
+      trace: { trace_id: "t" },
+    },
+  });
+  assert.deepEqual(out.contexts, { trace: { trace_id: "t" } });
 });
 
 test("scrubEvent tolerates an event with no user or request", () => {
