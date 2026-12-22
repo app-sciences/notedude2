@@ -113,9 +113,10 @@ test.describe("list name normalization", () => {
   });
 
   test("a list named after an older tag lands in the list that tag means now (#307)", () => {
-    for (const name of ["Tasks Inbox", "Tasks Nearterm", "Tasks Longterm"]) {
+    for (const name of ["Tasks Inbox", "Tasks Shortterm", "Tasks Longterm"]) {
       expect(listNameToTag(name)).toBe("task");
     }
+    expect(listNameToTag("Tasks Nearterm")).toBe("task-todo");
   });
 
   test("drops punctuation and collapses repeated separators", () => {

@@ -911,9 +911,9 @@ test.describe("Tag Search Keyboard Shortcuts", () => {
   test("a list shows notes tagged before the rename, and leaves their text alone (#307)", async ({ page }) => {
     const oldNotes: Array<[string, string]> = [
       ["b", "From the inbox #tasks-inbox"],
-      ["b", "For the near term #tasks-nearterm"],
+      ["o", "For the near term #tasks-nearterm"],
       ["b", "For the long term #tasks-longterm"],
-      ["b", "Spelled with a hyphen #tasks-acme #tasks-near-term"],
+      ["o", "Spelled with a hyphen #tasks-acme #tasks-near-term"],
       ["t", "Due today #tasks-today"],
       ["d", "All finished #tasks-done"],
     ];
@@ -1957,8 +1957,8 @@ test.describe("Task-move overlay (t+m)", () => {
 
     await page.keyboard.press("t");
     await page.keyboard.press("m");
-    // The old tag counts as backlog use, so backlog leads the most-recent-first order.
-    await expect(page.getByTestId("task-move-item").first()).toHaveText("backlog #task");
+    // The old tag counts as todo use, so todo leads the most-recent-first order.
+    await expect(page.getByTestId("task-move-item").first()).toHaveText("todo #task-todo");
     await page.getByTestId("task-move-item").filter({ hasText: "#task-today" }).click();
     await expect(page.getByTestId("content-pane")).toContainText("Call the vet #task-today");
     await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-");
