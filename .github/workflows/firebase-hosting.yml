@@ -226,6 +226,14 @@ jobs:
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
+      # DEV signs in through the hosts its environment lists (#260, #364): stop before deploying
+      # if Google or Firebase would refuse one of them.
+      - name: Check Google accepts every sign-in address
+        run: node scripts/check-auth-redirect-uris.mjs
+        env:
+          SAME_ORIGIN_AUTH_HOSTS: ${{ vars.SAME_ORIGIN_AUTH_HOSTS }}
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}

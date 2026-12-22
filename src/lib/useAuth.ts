@@ -7,7 +7,7 @@ import {
   signOut,
   User,
 } from "firebase/auth";
-import { auth, googleProvider } from "./firebase";
+import { auth, googleProvider, sameOriginAuthHosts } from "./firebase";
 import { prefersRedirect, describeAuthError } from "./authStrategy";
 
 // Dismissing the popup, or superseding it with a second click, is a user's choice rather
@@ -56,9 +56,9 @@ export function useAuth() {
   const login = useCallback(async () => {
     setError(null);
     try {
-      // See authStrategy.ts: the popup is the flow that works everywhere except an iOS
-      // home-screen app, where it opens detached and never returns (#111, #132).
-      if (prefersRedirect()) {
+      // See authStrategy.ts: desktop and Android use the popup; iOS redirects on a registered
+      // host and in the home-screen app (#111, #132, #364).
+      if (prefersRedirect(globalThis.window, sameOriginAuthHosts)) {
         try { localStorage.setItem(REDIRECT_PENDING_KEY, "1"); } catch { /* private mode */ }
         await signInWithRedirect(auth, googleProvider);
       } else {

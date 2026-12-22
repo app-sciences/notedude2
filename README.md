@@ -143,11 +143,15 @@ Per project, as its owner (the MCP repository's README covers its own side):
    | `GCP_WIF_PROVIDER` | printed by the setup script | same as `dev` | printed by the setup script |
    | `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, `FIREBASE_MESSAGING_SENDER_ID` | DEV's web app config | same as `dev` | not used (built in) |
    | `FIREBASE_STORAGE_BUCKET` | optional, default `<project>.firebasestorage.app` | same as `dev` | not used |
-   | `SAME_ORIGIN_AUTH_HOSTS` | optional (#260) | not used | not used |
+   | `SAME_ORIGIN_AUTH_HOSTS` | DEV hosts that sign in through themselves, e.g. `notedude-dev.web.app` (#260, #364); each needs step 4 first | not used | not used (built in) |
 
 4. **Sign-in:** add the web app's hosts (`<site>.web.app`, and `app.notedude.app` in PROD) to
-   Authentication, Authorized domains, and `https://app.notedude.app/__/auth/handler` as an
-   authorized redirect URI on PROD's web OAuth client (#260).
+   Authentication, Authorized domains. Every host the build signs in through (PROD:
+   `app.notedude.app` and `notedude-app.web.app`; DEV: whatever `SAME_ORIGIN_AUTH_HOSTS` lists)
+   also needs `https://<host>/__/auth/handler` as an authorized redirect URI on that project's
+   "Web client (auto created by Google Service)", with its domain under Google Auth Platform,
+   Branding, Authorized domains. Do this **before** a build with a new host ships, or sign-in
+   on that host fails with `redirect_uri_mismatch` (#260, #364).
 5. **Custom domain:** connect `app.notedude.app` to PROD's web app site (Hosting, Add custom
    domain) and update the DNS records it shows.
 6. **Storage CORS:** attachments are read in the browser with `getBlob` (#346), which needs the

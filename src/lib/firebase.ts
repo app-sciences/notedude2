@@ -30,6 +30,9 @@ const resolved = resolveFirebase({
 
 export const appEnv = resolved.env;
 
+/** This build's same-origin auth hosts, for the popup-or-redirect choice in useAuth (#364). */
+export const sameOriginAuthHosts = resolved.sameOriginAuthHosts;
+
 const firebaseConfig = {
   ...resolved.config,
   authDomain: authDomainFor(globalThis.window, {

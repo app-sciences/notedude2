@@ -1,37 +1,48 @@
 /**
- * Which Google sign-in flow a client should use.
+ * Which Google sign-in flow a client should use, and which `authDomain` it signs in through.
  *
- * `signInWithPopup` is right for every client but one, and is the only flow that reliably
- * completes on this deployment. The app is served from `app.notedude.app` while Firebase's
- * `authDomain` is `<project>.firebaseapp.com`, so
- * `signInWithRedirect` has to hand the credential back by reading state through a hidden
- * iframe at `https://<authDomain>/__/auth/iframe` — a third origin. Chrome 115+ partitions
- * third-party storage, so that iframe reads nothing, `getRedirectResult()` resolves empty,
- * and the user lands back on the login screen signed out (#132).
+ * Sign-in runs through Firebase's auth handler (`/__/auth/handler`) and a hidden iframe
+ * (`/__/auth/iframe`) on the `authDomain`. The default, `<project>.firebaseapp.com`, is a
+ * third site next to `app.notedude.app`, and browsers that partition third-party storage
+ * (every iOS browser, since all of them are WebKit; Safari and Firefox; Chrome 115+) wall the
+ * handler's storage off from the app's, so the credential never comes back. On iPhone that
+ * stopped Google's handler page on "missing initial state" (#364), and left the home-screen
+ * app on an empty login screen (#260). Firebase Hosting serves both reserved paths on every
+ * domain of the project, so a registered host signs in through itself and nothing crosses a
+ * partition.
  *
- * The exception is an iOS or iPadOS home-screen app, where a popup opens in a detached
- * context that never returns a credential at all (#111). Redirect is the only flow available
- * there, cross-origin `authDomain` notwithstanding.
+ * `signInWithPopup` stays the flow for desktop and Android, including the installed desktop
+ * PWA: sending *any* standalone client to the redirect is what broke the desktop PWA (#132).
  *
- * An earlier version of this rule sent *any* standalone client — and any device with a
- * coarse primary pointer — down the redirect path, which is what broke sign-in in the
- * installed **desktop** PWA. Desktop PWAs open popups perfectly well; only iOS cannot.
+ * iOS and iPadOS redirect instead when either:
+ * - the page is on a registered host. A popup there opens as a separate tab (and in-app
+ *   browsers turn it into a navigation), so its session storage is not the app tab's; the
+ *   redirect keeps the round trip in one tab (#364);
+ * - the app runs from the home screen, on any host, because a popup there opens in a detached
+ *   context that never returns a credential at all (#111).
+ * An iOS tab on an unregistered host keeps the popup: a redirect through a cross-origin
+ * handler fails outright.
  */
-export function prefersRedirect(win: Window | undefined = globalThis.window): boolean {
+export function prefersRedirect(
+  win: Window | undefined = globalThis.window,
+  sameOriginHosts: readonly string[] = SAME_ORIGIN_AUTH_HOSTS
+): boolean {
   if (!win) return false;
 
   const nav = win.navigator as Navigator & { standalone?: boolean };
   const ua = nav.userAgent;
 
   // iPadOS reports a Mac user-agent, so multi-touch is what separates it from a desktop.
+  // Chrome, Firefox and Edge for iOS all carry iPhone/iPad in theirs.
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && nav.maxTouchPoints > 1);
+  if (!isIOS) return false;
 
   // `navigator.standalone` is the iOS-only spelling of the same thing; it predates
   // `display-mode` and is still the reliable signal on older iOS Safari.
   const isStandalone =
     !!win.matchMedia?.("(display-mode: standalone)").matches || nav.standalone === true;
 
-  return isIOS && isStandalone;
+  return isStandalone || isSameOriginHost(win, sameOriginHosts);
 }
 
 /** The domain Firebase hosts its auth handler on by default; the SDK's own choice. */
@@ -39,25 +50,24 @@ export function prefersRedirect(win: Window | undefined = globalThis.window): bo
 export const DEFAULT_AUTH_DOMAIN = "notedude-mcp.firebaseapp.com";
 
 /**
- * Hosts that serve `/__/auth/handler` and `/__/auth/iframe` themselves (Firebase Hosting does
- * for every domain of the project) and have `https://<host>/__/auth/handler` registered as an
- * authorized redirect URI on the OAuth client. Both are console steps (#260), so this list is
- * what must match the console.
+ * Production hosts that serve `/__/auth/handler` and `/__/auth/iframe` themselves (Firebase
+ * Hosting does for every domain of the project) and have `https://<host>/__/auth/handler`
+ * registered as an authorized redirect URI on the OAuth client. The redirect URIs are a
+ * console step, so this list is what must match the console (#260, #364). Same as
+ * `PRODUCTION_SAME_ORIGIN_AUTH_HOSTS`.
  */
-export const SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app"];
+export const SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app", "notedude-app.web.app"];
+
+function isSameOriginHost(win: Window, sameOriginHosts: readonly string[]): boolean {
+  const host = win.location?.host;
+  return !!host && sameOriginHosts.includes(host);
+}
 
 /**
- * The `authDomain` to initialise Firebase with.
- *
- * A redirect sign-in hands the credential back through a hidden iframe on the `authDomain`.
- * With the default domain that iframe is a third origin, and Safari and Chrome partition its
- * storage away from the app, so the redirect returns signed out — the iOS home-screen app
- * opened Google, accepted a password, and came back to an empty login screen (#260).
- * Serving the handler from the app's own origin removes the third party.
- *
- * Only the redirect client switches. Popup sign-in also goes through `authDomain`, and it works
- * today; pointing it at a handler Google has not been told about would turn that into a
- * `redirect_uri_mismatch` for everyone. A client already getting nothing has nothing to lose.
+ * The `authDomain` to initialise Firebase with: the page's own host when it is registered,
+ * for popup and redirect clients alike, so the handler and its iframe are never a third site
+ * (#364). Anywhere else (preview channels, localhost) keeps the default, because a host
+ * Google has not been told about would turn every sign-in into `redirect_uri_mismatch`.
  */
 export function authDomainFor(
   win: Window | undefined = globalThis.window,
@@ -68,8 +78,8 @@ export function authDomainFor(
 ): string {
   // Each environment has its own project and so its own default domain and console list
   // (#171); the defaults are production's.
-  if (!win || !prefersRedirect(win)) return defaultDomain;
-  return sameOriginHosts.includes(win.location.host) ? win.location.host : defaultDomain;
+  if (!win || !isSameOriginHost(win, sameOriginHosts)) return defaultDomain;
+  return win.location.host;
 }
 
 /** A short, lowercase explanation for the login screen. */

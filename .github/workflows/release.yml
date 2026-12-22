@@ -130,6 +130,12 @@ jobs:
             exit 1
           fi
 
+      # The build signs in through each of its same-origin auth hosts (#364). Google refuses a
+      # host whose /__/auth/handler isn't an authorized redirect URI, failing every sign-in on it,
+      # so stop here, before anything is deployed, if Google or Firebase would refuse one.
+      - name: Check Google accepts every sign-in address
+        run: node scripts/check-auth-redirect-uris.mjs
+
       - run: npm ci
 
       # Monitoring (#206). The DSN is a public client identifier, so a repo variable is
