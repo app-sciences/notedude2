@@ -269,13 +269,15 @@ test.describe("Refusals", () => {
     expect(await contentOf(page, "Welcome to notedude")).toContain("#intro");
   });
 
-  test("a #tasks-* tag is rejected as a target", async ({ page }) => {
-    await openSubstitute(page, "#intro");
-    await page.keyboard.type("#tasks-today");
-    await expect(page.getByTestId("substitute-hint")).toHaveText(/cannot rename into #tasks-today/i);
-    await page.keyboard.press("Enter");
-    await expect(page.getByTestId("app")).toHaveAttribute("data-state", "substitute");
-  });
+  for (const tag of ["#task", "#task-today", "#tasks-today"]) {
+    test(`a task list is rejected as a target: ${tag}`, async ({ page }) => {
+      await openSubstitute(page, "#intro");
+      await page.keyboard.type(tag);
+      await expect(page.getByTestId("substitute-hint")).toHaveText(new RegExp(`cannot rename into ${tag}$`, "i"));
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("app")).toHaveAttribute("data-state", "substitute");
+    });
+  }
 
   test("a target containing whitespace is rejected", async ({ page }) => {
     await openSubstitute(page, "#intro");

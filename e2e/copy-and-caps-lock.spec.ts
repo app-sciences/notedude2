@@ -42,7 +42,7 @@ async function composeNote(page: Page, content: string) {
 }
 
 test.describe("copying a note", () => {
-  const NOTE = "# Groceries\n* milk\n**eggs** #tasks-today";
+  const NOTE = "# Groceries\n* milk\n**eggs** #task-today";
 
   for (const combo of ["ControlOrMeta+c", "Control+c"]) {
     test(`${combo} copies the whole note, exactly as stored`, async ({ page }) => {

@@ -45,14 +45,14 @@ The MCP server is already registered in `.claude/settings.json`. Restart Claude 
 
 ## Example prompts
 
-- *"Show me all my #tasks-today notes"*
+- *"Show me all my #task-today notes"*
 - *"Create a note: Meeting with Alex\nDiscuss Q3 roadmap #work"*
 - *"Find my note about the Firebase setup and summarise it"*
 - *"Do a dry-run Keep sync and show me what would change"*
 
 ## Google Keep sync
 
-Two-way sync of every note **not** tagged `#tasks-*`. See spec.md § Google Keep Sync and #142.
+Two-way sync of every note **not** tagged as a task (`#task`, `#task-*`, or the older `#tasks-*`). See spec.md § Google Keep Sync and #142.
 
 ### Requirements — read this first
 
@@ -71,7 +71,7 @@ Because of that, sync is deliberately conservative:
 | Note edited in Keep | Updated in notedude (no destructive step; Firestore supports real updates) |
 | Both edited | notedude wins; Keep's version is saved as a new `#sync-conflict` note **before** the old one is deleted |
 | Note deleted in Keep | notedude note is **archived** (`#archived`), never hard-deleted |
-| Note gains `#tasks-*`, or is archived | Mapping is tombstoned; the Keep note is **left in place** unless you opt into `--on-leave-scope=delete` |
+| Note gains a task tag, or is archived | Mapping is tombstoned; the Keep note is **left in place** unless you opt into `--on-leave-scope=delete` |
 | Keep note has attachments | Never replaced or deleted — the API cannot re-upload media, so the attachment would be unrecoverable |
 | Note over 20,000 chars | Skipped and reported, never truncated (notedude allows 100,000, Keep 20,000) |
 

@@ -537,16 +537,16 @@ test.describe("Note actions round-trip through Firestore (#117, #118)", () => {
     await page.keyboard.press("m");
     await expect(page.getByTestId("task-move-overlay")).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("content-pane")).toContainText("#tasks-inbox");
+    await expect(page.getByTestId("content-pane")).toContainText("#task");
     await page.keyboard.press("z");
-    await expect(page.getByTestId("content-pane")).not.toContainText("#tasks-inbox");
+    await expect(page.getByTestId("content-pane")).not.toContainText("#task");
 
     await reloadAndSignIn(page);
     await page.getByTestId("list-pane").getByTestId("note-item")
       .filter({ hasText: "Undo my task move" }).first().click();
     const content = await page.getByTestId("content-pane").textContent();
     expect(content).toContain("Undo my task move");
-    expect(content).not.toContain("#tasks-");
+    expect(content).not.toContain("#task");
   });
 
   test("dd permanently deletes an archived note (#174)", async ({ page, baseURL }) => {

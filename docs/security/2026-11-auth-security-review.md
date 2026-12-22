@@ -68,7 +68,7 @@ IndexedDB or `localStorage`.
 `src/app/share/page.tsx` parks any `title`/`text`/`url` query parameters and the app turns them
 into a note on its next load (`App.tsx`, `takePendingShare`). The route is meant for Android's
 share sheet, but any web page or email can link to it. A signed-in user who clicks such a link
-gets a note they did not write; if it carries a `#tasks-*` tag it also flows to Google Tasks
+gets a note they did not write; if it carries a task tag it also flows to Google Tasks
 through the MCP sync. Nothing is exfiltrated, so this is spam/phishing injection rather than data
 theft.
 

@@ -4,6 +4,7 @@ import {
   resolveKey, nextMode, focusFor, isMacPlatform, PREFIX_COMMANDS, TASK_FILTERS,
   type KeyState, type KeyLike, type Mode, type Overlay, type Prefix, type Command, type CommandType,
 } from "./keymap.ts";
+import { TASK_LISTS } from "./taskLists.ts";
 
 /*
  * Exhaustive tests for the mode state machine (spec: Application States, State Transitions,
@@ -386,7 +387,7 @@ test("an overlay never lets a key reach the mode underneath, even with a prefix 
 // Two-key chords (Tag Search Keyboard Shortcuts, d d, d m, l l, r r)
 
 const CHORDS: Record<Exclude<Prefix, null>, Record<string, CommandType>> = {
-  t: { I: "taskFilter", T: "taskFilter", N: "taskFilter", L: "taskFilter", D: "taskFilter", M: "openTaskMove" },
+  t: { B: "taskFilter", O: "taskFilter", T: "taskFilter", D: "taskFilter", M: "openTaskMove" },
   d: { D: "requestDelete", M: "toggleTheme" },
   l: { L: "logout" },
   r: { R: "reportIssue" },
@@ -409,7 +410,9 @@ for (const prefix of ["t", "d", "l", "r"] as const) {
   });
 }
 
-test("t then i/t/n/l/d applies the matching #tasks-* filter", () => {
+test("t then b/o/t/d shows backlog, todo, today, done, and every list has a key (#307)", () => {
+  assert.deepEqual(TASK_FILTERS, { b: "#task", o: "#task-todo", t: "#task-today", d: "#task-done" });
+  assert.deepEqual(Object.values(TASK_FILTERS), TASK_LISTS.map((l) => l.tag));
   for (const [k, tag] of Object.entries(TASK_FILTERS)) {
     assert.deepEqual(resolveKey(state({ prefix: "t" }), press(k.toUpperCase())), { type: "taskFilter", tag });
   }

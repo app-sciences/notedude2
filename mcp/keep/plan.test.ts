@@ -55,9 +55,9 @@ test("a new Keep note is created in notedude", () => {
   });
 });
 
-test("a #tasks-* note is never pushed to Keep and is not reported as a skip", () => {
+test("a task note is never pushed to Keep and is not reported as a skip", () => {
   // Out-of-scope-by-design is not news; only genuine failures are reported.
-  assert.deepEqual(plan([note("n1", "Call vet #tasks-today")], [], []), []);
+  assert.deepEqual(plan([note("n1", "Call vet #task-today")], [], []), []);
 });
 
 test("an oversized note is reported rather than silently dropped", () => {
@@ -171,9 +171,9 @@ test("a note trashed in Keep is treated as deleted", () => {
 
 // ── leaving scope ──────────────────────────────────────────────────────────────
 
-test("gaining a #tasks-* tag unlinks the pair without deleting the Keep note by default", () => {
+test("gaining a task tag unlinks the pair without deleting the Keep note by default", () => {
   const ops = plan(
-    [note("n1", "Buy milk #tasks-today")],
+    [note("n1", "Buy milk #task-today")],
     [keep("notes/k1", "Buy milk")],
     [mapping("n1", "notes/k1", "Buy milk")]
   );
@@ -187,7 +187,7 @@ test("gaining a #tasks-* tag unlinks the pair without deleting the Keep note by 
 
 test("--on-leave-scope=delete opts in to removing the Keep note", () => {
   const ops = plan(
-    [note("n1", "Buy milk #tasks-today")],
+    [note("n1", "Buy milk #task-today")],
     [keep("notes/k1", "Buy milk")],
     [mapping("n1", "notes/k1", "Buy milk")],
     "delete"
@@ -221,7 +221,7 @@ test("an unlinked Keep note is not re-imported, which would duplicate it forever
 test("a Keep note whose content would be out of scope is not imported", () => {
   // Importing it would create an out-of-scope notedude note, which unlinks on the
   // next run, orphaning the Keep note — the same loop from the other direction.
-  const ops = plan([], [keep("notes/k1", "Call vet #tasks-today")], []);
+  const ops = plan([], [keep("notes/k1", "Call vet #task-today")], []);
   assert.deepEqual(ops, []);
 });
 
@@ -237,7 +237,7 @@ test("a blank Keep note is ignored", () => {
 
 // ── re-entering scope ──────────────────────────────────────────────────────────
 
-test("dropping the #tasks-* tag relinks to the existing Keep note", () => {
+test("dropping the task tag relinks to the existing Keep note", () => {
   const ops = plan(
     [note("n1", "Buy milk again")],
     [keep("notes/k1", "Buy milk")],
@@ -262,7 +262,7 @@ test("re-entering scope after the Keep note was deleted creates a fresh one", ()
 
 test("an unlinked pair that stays out of scope produces nothing", () => {
   const ops = plan(
-    [note("n1", "Buy milk #tasks-today")],
+    [note("n1", "Buy milk #task-today")],
     [keep("notes/k1", "Buy milk")],
     [mapping("n1", "notes/k1", "Buy milk", { unlinked: true })]
   );
@@ -295,7 +295,7 @@ test("a conflict on a note with attachments is reported, not resolved destructiv
 
 test("attachments override --on-leave-scope=delete", () => {
   const ops = plan(
-    [note("n1", "Buy milk #tasks-today")],
+    [note("n1", "Buy milk #task-today")],
     [keep("notes/k1", "Buy milk", { hasAttachments: true })],
     [mapping("n1", "notes/k1", "Buy milk")],
     "delete"
@@ -336,7 +336,7 @@ test("a mixed run plans each note independently", () => {
       note("n2", "Locally edited"),
       note("n3", "Untouched here"),
       note("n4", "Brand new"),
-      note("n5", "Task note #tasks-inbox"),
+      note("n5", "Task note #task"),
     ],
     [
       keep("notes/k1", "Unchanged"),

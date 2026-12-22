@@ -172,7 +172,7 @@ test.describe("Mobile command keypad", () => {
     );
     // Commands and nothing else: no alphabet to type with.
     expect(new Set(keys)).toEqual(new Set(
-      ["c", "C", "e", "i", "/", "o", "?", "j", "k", "z", "Z", "p", "P", "Y", "t", "d", "n", "l", "m", "Escape", "Enter"],
+      ["c", "C", "e", "i", "/", "o", "?", "j", "k", "z", "Z", "p", "P", "Y", "t", "d", "b", "l", "m", "Escape", "Enter"],
     ));
     // Opening it never raises the native keyboard: nothing is focused for typing.
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toMatch(/INPUT|TEXTAREA/);
@@ -205,11 +205,11 @@ test.describe("Mobile command keypad", () => {
     await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
   });
 
-  test("chords work: t then t applies the #tasks-today filter", async ({ page }) => {
+  test("chords work: t then t applies the #task-today filter", async ({ page }) => {
     await open(page);
     await key(page, "t").click();
     await key(page, "t").click();
-    await expect(page.getByRole("searchbox")).toHaveValue(/tasks-today/);
+    await expect(page.getByRole("searchbox")).toHaveValue("#task-today");
   });
 
   test("the choice of an open keypad is remembered", async ({ page }) => {

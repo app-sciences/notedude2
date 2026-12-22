@@ -207,7 +207,7 @@ server.tool(
 
 server.tool(
   "sync_keep",
-  "Sync notes with Google Keep. Every note not tagged #tasks-* is synced two-way. " +
+  "Sync notes with Google Keep. Every note that is not a task (#task, #task-*) is synced two-way. " +
     "Use dryRun to preview the plan without changing anything.",
   {
     dryRun: z.boolean().optional().describe("Preview the plan without executing it (default false)"),

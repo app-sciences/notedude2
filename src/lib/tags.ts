@@ -8,6 +8,7 @@
  * These live here rather than inside App.tsx because the Google Tasks sync (#138) performs the
  * same arithmetic. A second copy is precisely how add and remove stop being inverses.
  */
+import { findTaskTag } from "./taskLists.ts";
 
 // Archive state *is* the `#archived` tag in the content — by design, not a stand-in for a
 // field (#75). It counts only as a whole tag: at the start of the content or after
@@ -16,7 +17,6 @@
 // server (mcp/index.ts, mcp/keep/) uses the same rule.
 export const ARCHIVED_TAG = "#archived";
 export const ARCHIVED_RE = /(?<=^|\s)#archived(?=[\s,.]|$)/i;
-export const TASK_TAG_RE = /#tasks-[\w-]+/;
 
 export function isArchivedContent(content: string): boolean {
   return ARCHIVED_RE.test(content);
@@ -57,16 +57,19 @@ export function stripAllTags(content: string, tag: string): string {
 }
 
 /**
- * Puts `tag` on the note, replacing whatever #tasks-* tag it already carries. A note belongs
- * to exactly one task list. Non-task tags are left untouched.
+ * Puts `tag` on the note, replacing whatever list tag it already carries, in the current or an
+ * old spelling (see taskLists.ts). A note belongs to exactly one task list. Non-task tags are
+ * left untouched.
  */
 export function withTaskTag(content: string, tag: string): string {
-  return TASK_TAG_RE.test(content) ? content.replace(TASK_TAG_RE, tag) : appendTag(content, tag);
+  const current = findTaskTag(content);
+  if (!current) return appendTag(content, tag);
+  return content.slice(0, current.index) + tag + content.slice(current.index + current.tag.length);
 }
 
-/** The note's task tag (e.g. `#tasks-today`), or null if it carries none. */
+/** The note's list tag as written (e.g. `#task-today`), or null if it carries none. */
 export function taskTagOf(content: string): string | null {
-  return content.match(TASK_TAG_RE)?.[0] ?? null;
+  return findTaskTag(content)?.tag ?? null;
 }
 
 export function withoutTaskTag(content: string): string {
