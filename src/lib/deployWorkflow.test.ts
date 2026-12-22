@@ -134,3 +134,20 @@ test("Storage rules deploy to each project's named default bucket", () => {
   assert.equal(rc.projects.dev, DEV_PROJECT);
   assert.equal(rc.projects.production, PRODUCTION_PROJECT_ID);
 });
+
+test("a deploy checks that Google accepts every sign-in address before it ships (#364)", () => {
+  const check = "node scripts/check-auth-redirect-uris.mjs";
+  // Production: the hosts built into the release, checked before anything is deployed.
+  const prod = job("production", release);
+  assert.ok(prod.includes(check), "the release runs the redirect URI check");
+  assert.ok(
+    prod.indexOf(check) < prod.indexOf("firebase-tools@"),
+    "the release checks before it deploys"
+  );
+  // DEV: the hosts its environment lists, with DEV's own API key.
+  const dev = job("deploy-dev");
+  assert.ok(dev.includes(check), "the DEV deploy runs the redirect URI check");
+  assert.ok(dev.indexOf(check) < dev.indexOf("firebase-tools@"), "DEV checks before it deploys");
+  assert.match(dev, /SAME_ORIGIN_AUTH_HOSTS: \$\{\{ vars\.SAME_ORIGIN_AUTH_HOSTS \}\}/);
+  assert.match(dev, /FIREBASE_API_KEY: \$\{\{ vars\.FIREBASE_API_KEY \}\}/);
+});
