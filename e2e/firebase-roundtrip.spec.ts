@@ -54,6 +54,10 @@ test.beforeEach(async () => {
 test("note persists across page reload (Firebase roundtrip)", async ({ page, baseURL }) => {
   await loadAndSignIn(page, baseURL!);
 
+  // A new account's welcome note is written after a server read. Let it land first, or it can be
+  // saved after this test's note, sort above it and be the one on show after the reload (#362).
+  await expect(page.getByTestId("list-pane").getByTestId("note-item")).toHaveCount(1);
+
   // Create a note
   await page.keyboard.press("c");
   await expect(page.getByTestId("app")).toHaveAttribute("data-state", "editing");
