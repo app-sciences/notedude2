@@ -35,8 +35,8 @@ test("production is the notedude-mcp project, which also hosts the MCP service (
   assert.match(PRODUCTION_FIREBASE.appId, /^1:\d+:web:[0-9a-f]+$/);
   assert.equal(PRODUCTION_FIREBASE.appId.split(":")[1], PRODUCTION_FIREBASE.messagingSenderId);
   assert.match(PRODUCTION_FIREBASE.apiKey, /^AIza[0-9A-Za-z_-]{35}$/);
-  // The web app has its own Hosting site; only the custom domain serves the auth handler.
-  assert.deepEqual(PRODUCTION_SAME_ORIGIN_AUTH_HOSTS, ["app.notedude.app"]);
+  // The web app's own Hosting site and its custom domain both serve the auth handler (#364).
+  assert.deepEqual(PRODUCTION_SAME_ORIGIN_AUTH_HOSTS, ["app.notedude.app", "notedude-app.web.app"]);
 });
 
 test("a misspelt environment fails instead of becoming production", () => {
