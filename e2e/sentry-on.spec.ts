@@ -8,6 +8,11 @@ import { test, expect, type Page } from "@playwright/test";
 const SECRET = "zebra-secret-content";
 const INGEST = /^https:\/\/[^/]+\.ingest\.de\.sentry\.io\//;
 
+// An unusual time zone and locale, so neither can turn up in an envelope by accident (#360).
+const TIME_ZONE = "Pacific/Chatham";
+const LOCALE = "is-IS";
+test.use({ timezoneId: TIME_ZONE, locale: LOCALE });
+
 interface SentryEvent {
   exception?: { values?: { value?: string }[] };
   request?: { url?: string; headers?: unknown; cookies?: unknown; query_string?: unknown; data?: unknown };
@@ -15,6 +20,7 @@ interface SentryEvent {
   sdk?: { settings?: { infer_ip?: string } };
   breadcrumbs?: { category?: string; data?: Record<string, unknown> }[];
   environment?: string;
+  contexts?: Record<string, unknown>;
 }
 
 /** Answers every Sentry request locally and keeps the bodies. */
@@ -96,10 +102,16 @@ test("an uncaught error is reported without IP, user, headers, cookies, query st
   for (const u of crumbUrls) expect(u).not.toMatch(/[?#]/);
   expect((event.breadcrumbs ?? []).some((c) => c.category?.startsWith("ui.") || c.category === "console")).toBe(false);
 
-  // Nothing anywhere in any envelope (sessions included): no secret, no IP placeholder.
+  // No time zone or locale (the SDK's culture context, #360).
+  expect(event.contexts?.culture).toBeUndefined();
+
+  // Nothing anywhere in any envelope (sessions included): no secret, no IP placeholder, no
+  // time zone or locale.
   const all = bodies.join("\n");
   expect(all).not.toContain(SECRET);
   expect(all).not.toContain("{{auto}}");
+  expect(all).not.toContain(TIME_ZONE);
+  expect(all).not.toContain(LOCALE);
 });
 
 test("the /share payload never reaches Sentry", async ({ page }) => {

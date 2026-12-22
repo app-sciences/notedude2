@@ -42,7 +42,19 @@ export const DATA_COLLECTION = {
  * being silently ignored.
  */
 export type SentryOptions = Required<Pick<BrowserOptions, "dsn" | "environment" | "tracesSampleRate">> &
-  Pick<BrowserOptions, "release"> & { dataCollection: typeof DATA_COLLECTION };
+  Pick<BrowserOptions, "release"> & {
+    dataCollection: typeof DATA_COLLECTION;
+    integrations: typeof withoutCultureContext;
+  };
+
+/**
+ * The SDK's default `CultureContext` integration attaches the visitor's time zone, locale and
+ * calendar to every event (`contexts.culture`). They hint at where someone is, rarely help fix
+ * a bug, and `dataCollection` doesn't cover them, so the integration is left out (#360).
+ */
+export function withoutCultureContext<T extends { name: string }>(defaults: T[]): T[] {
+  return defaults.filter((integration) => integration.name !== "CultureContext");
+}
 
 /**
  * `null` when there is no DSN: dev, tests and forks then never initialise Sentry and send
@@ -57,6 +69,7 @@ export function sentryOptions({ dsn, release, environment }: SentryEnv): SentryO
     environment: environment || "development",
     tracesSampleRate: 0,
     dataCollection: DATA_COLLECTION,
+    integrations: withoutCultureContext,
   };
 }
 
@@ -68,6 +81,7 @@ export function stripQuery(url: string): string {
 
 interface ScrubbableEvent {
   user?: unknown;
+  contexts?: Record<string, unknown>;
   request?: {
     url?: string;
     data?: unknown;
@@ -81,10 +95,15 @@ interface ScrubbableEvent {
  * Backstop for `dataCollection`: remove the user and everything on the request except its
  * URL, whatever an integration or a manual `setUser` added. The URL loses its query string
  * and fragment: in SDK 11.4 `dataCollection` does not cover a browser event's page URL.
+ * The culture context (time zone, locale) goes too, should anything add it (#360).
  */
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   const out = { ...event };
   delete out.user;
+  if (out.contexts && "culture" in out.contexts) {
+    const { culture: _culture, ...rest } = out.contexts;
+    out.contexts = rest;
+  }
   if (out.request) {
     const { url } = out.request;
     out.request = url === undefined ? {} : { url: stripQuery(url) };
