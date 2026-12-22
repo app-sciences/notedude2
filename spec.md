@@ -360,14 +360,16 @@ four lists, and these are their names everywhere the app names them.
   backlog. Any other `#task-<name>` is a list of the user's own: it is a task tag, with no shortcut
 - **A task tag** is a bare `#task`, `#task-<name>`, or the older `#tasks-<name>`, in any case, not
   preceded by a letter, digit, `_` or `/` (so a link ending in `#task-3` is not a task). A bare
-  `#tasks` is not a task tag. If a note has both a named list's tag and a bare `#task`, it belongs
-  to the named list
+  `#tasks` is not a task tag. If a note has several, one decides which list it is in, and moving the
+  note replaces only that one: first a named standard list (todo, today, done or an older tag), then
+  a bare `#task`, then a list of the user's own. So `#tasks-acme #tasks-near-term` is in the backlog,
+  and moved to today it reads `#tasks-acme #task-today`
 - **Older tags** keep working, so no note drops out of its list. The app never rewrites them by
   itself: a note gets the current tag when the user moves it to a list (`t` `m`)
 
 | Older tag | List |
 |-----------|------|
-| `#tasks-inbox`, `#tasks-nearterm`, `#tasks-shortterm`, `#tasks-longterm`, `#tasks-backlog`, `#task-backlog` | backlog |
+| `#tasks-inbox`, `#tasks-nearterm`, `#tasks-shortterm`, `#tasks-longterm` (also spelled `-near-term`, `-short-term`, `-long-term`), `#tasks-backlog`, `#task-backlog` | backlog |
 | `#tasks-todo` | todo |
 | `#tasks-today` | today |
 | `#tasks-done` | done |
