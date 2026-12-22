@@ -26,7 +26,8 @@ export interface ResolvedFirebase {
   config: FirebaseWebConfig;
   /**
    * Hosts that serve Firebase's auth handler from their own origin and are registered as
-   * redirect URIs on the OAuth client (see authStrategy.ts, #260). Console-side, per project.
+   * redirect URIs on the OAuth client (see authStrategy.ts, #260, #364). Console-side, per
+   * project.
    */
   sameOriginAuthHosts: string[];
 }
@@ -41,7 +42,8 @@ export const PRODUCTION_FIREBASE: FirebaseWebConfig = {
   authDomain: "notedude-mcp.firebaseapp.com",
   messagingSenderId: "282004568508",
 };
-export const PRODUCTION_SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app"];
+// Both serve the auth handler themselves; each needs its redirect URI in the console (#364).
+export const PRODUCTION_SAME_ORIGIN_AUTH_HOSTS = ["app.notedude.app", "notedude-app.web.app"];
 
 /**
  * The build-time inputs. Next.js inlines `NEXT_PUBLIC_*` only where it sees the literal
