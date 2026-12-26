@@ -1,16 +1,7 @@
-# Project Rules
+@AGENTS.md
 
-## Git Workflow
-- Always use feature branches for new features and bug fixes
-- Create a corresponding GitHub issue before starting work
-- Reference the issue in commits and PRs
+## Claude Code only
 
-## Testing
-- E2E tests use Playwright (run with `npx playwright test`)
-- Write tests before implementation (spec-driven development)
-- All tests must pass before merging
-
-## Stack
-- Next.js (App Router) with TypeScript
-- Tailwind CSS
-- Playwright for E2E testing
+- `.claude/agents/` holds two subagents: `nextjs-developer` and `specdd-maintainer`.
+- `.claude/settings.json` registers the local MCP server in `mcp/` with absolute paths to one
+  Mac checkout, so it only starts there.
